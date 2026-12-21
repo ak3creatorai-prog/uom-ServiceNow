@@ -149,13 +149,19 @@ def accept_invite_submit():
     try:
         remote_user = auth_user_from_token(access_token)
         auth_id = UUID(str(remote_user['id']))
-        user = db.session.query(AppUser).filter_by(auth_user_id=auth_id, is_active=True).first()
-        if not user or user.email.lower() != str(remote_user.get('email', '')).lower():
-            flash('This invitation is not linked to an active application user.', 'danger')
+        user = db.session.query(AppUser).filter_by(auth_user_id=auth_id).first()
+        if not user or user.activation_status != 'PENDING_ACTIVATION' or user.is_active or user.email.lower() != str(remote_user.get('email', '')).lower():
+            flash('This invitation is not linked to a pending application user.', 'danger')
             return redirect(url_for('auth.login'))
         set_password(access_token, password)
+        # Only mark active after Supabase confirms password update.
+        user.activation_status = 'ACTIVE'
+        user.is_active = True
+        user.activation_requested_at = None
+        db.session.commit()
     except (SupabaseInviteError, KeyError, ValueError, TypeError):
-        flash('Invitation expired or could not be completed. Ask an administrator for help.', 'danger')
+        db.session.rollback()
+        flash('Password setup or account activation could not be completed. Contact an administrator.', 'danger')
         return redirect(url_for('auth.login'))
     flash('Password created. Sign in with your username or email.', 'success')
     return redirect(url_for('auth.login'))

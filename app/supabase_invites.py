@@ -51,3 +51,18 @@ def auth_user_from_token(access_token):
 
 def set_password(access_token, password):
     return _request('user', 'PUT', {'password': password}, bearer=access_token)
+
+
+def send_password_recovery(email):
+    """Supabase sends recovery mail; never expose admin credentials to the browser."""
+    from urllib.parse import urlencode
+    redirect = current_app.config['PUBLIC_BASE_URL'] + '/accept-invite'
+    return _request('recover?' + urlencode({'redirect_to': redirect}), 'POST', {'email': email})
+
+def get_auth_user(auth_id):
+    try:
+        return _request('admin/users/' + str(auth_id), 'GET', admin=True)
+    except SupabaseInviteError as exc:
+        if getattr(exc.__cause__, 'code', None) == 404:
+            return None
+        raise

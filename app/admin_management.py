@@ -1,9 +1,10 @@
 """Admin-only user and team administration. No schema changes."""
 from uuid import UUID
+from datetime import datetime, timezone
 import re
 from flask import current_app
-from .supabase_invites import invite_user_with_redirect, delete_auth_user, SupabaseInviteError
-from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
+from .supabase_invites import invite_user_with_redirect, delete_auth_user, send_password_recovery, get_auth_user, SupabaseInviteError
+from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from .auth import csrf_check, roles_required
@@ -30,7 +31,7 @@ def _fail(message, endpoint):
 @admin_bp.get('/users')
 @roles_required('ADMIN')
 def users():
-    records = db.session.execute(select(AppUser).order_by(AppUser.username)).scalars().all()
+    records = db.session.execute(select(AppUser).where(AppUser.activation_status != "DELETED").order_by(AppUser.username)).scalars().all()
     teams = db.session.execute(select(Team).order_by(Team.name)).scalars().all()
     memberships = db.session.execute(select(UserTeam)).scalars().all()
     by_user = {}
@@ -54,7 +55,7 @@ def create_user():
         return _fail('Create the user in Supabase Auth first, then provide their Auth UID.', 'management.users')
     auth_uuid = _uuid(auth_id)
     user = AppUser(username=username, email=email, display_name=display_name,
-                   role=role, auth_user_id=auth_uuid, is_active=True)
+                   role=role, auth_user_id=auth_uuid, is_active=True, activation_status="ACTIVE")
     db.session.add(user)
     try:
         db.session.commit()
@@ -96,7 +97,8 @@ def invite_new_user():
         current_app.logger.warning('Invitation failed: %s', type(exc).__name__)
         return _fail('Unable to invite this user. Check Supabase Auth and email settings.', 'management.users')
     user = AppUser(username=username, email=email, display_name=display_name,
-                   role=role, auth_user_id=auth_id, is_active=True)
+                   role=role, auth_user_id=auth_id, is_active=False, activation_status="PENDING_ACTIVATION",
+                   activation_requested_at=datetime.now(timezone.utc))
     db.session.add(user)
     try:
         db.session.flush()
@@ -134,10 +136,120 @@ def update_user(user_id):
         assigned = db.session.execute(select(Ticket.id).where(Ticket.assignee_id == user.id, Ticket.status.notin_(['CLOSED', 'CANCELLED', 'COMPLETED'])).limit(1)).first()
         if assigned:
             return _fail('Reassign active tickets before deactivating this user.', 'management.users')
+    if user.activation_status == 'DELETED':
+        return _fail('Deleted users cannot be edited.', 'management.users')
+    if active and not user.is_active:
+        return _fail('Use Activate & Send Invite. Access remains disabled until password setup.', 'management.users')
     user.role = role
-    user.is_active = active
+    if not active:
+        user.is_active = False
+        user.activation_status = 'INACTIVE'
     db.session.commit()
     flash('User updated.', 'success')
+    return redirect(url_for('management.users'))
+
+
+@admin_bp.post('/users/<user_id>/delete')
+@roles_required('ADMIN')
+def delete_user(user_id):
+    """Revoke local access first; delete Supabase identity second.
+
+    A failed remote deletion leaves the account inactive for a safe retry.
+    Historical application records are retained.
+    """
+    csrf_check()
+    user_uuid = _uuid(user_id)
+    if user_uuid == g.current_user.id:
+        return _fail('You cannot delete your own account.', 'management.users')
+    if request.form.get('confirm_email', '').strip().lower() != request.form.get('expected_email', '').strip().lower():
+        return _fail('Email confirmation did not match.', 'management.users')
+
+    # Serialize administrator changes to protect the last active administrator.
+    active_admins = db.session.execute(
+        select(AppUser).where(AppUser.role == 'ADMIN', AppUser.is_active.is_(True))
+        .order_by(AppUser.id).with_for_update()
+    ).scalars().all()
+    user = db.session.execute(select(AppUser).where(AppUser.id == user_uuid).with_for_update()).scalar_one_or_none()
+    if user is None:
+        abort(404)
+    if request.form.get('expected_email', '').strip().lower() != user.email.lower():
+        return _fail('User details changed. Please confirm again.', 'management.users')
+    if user.role == 'ADMIN' and user.is_active and len(active_admins) <= 1:
+        return _fail('The last active administrator cannot be deleted.', 'management.users')
+    if db.session.execute(select(Ticket.id).where(
+        Ticket.assignee_id == user.id,
+        Ticket.status.notin_(['CLOSED', 'CANCELLED', 'COMPLETED'])
+    ).limit(1)).first():
+        return _fail('Reassign all active incidents and service requests before deletion.', 'management.users')
+    if user.auth_user_id is None:
+        return _fail('This user has already been removed from Supabase Authentication.', 'management.users')
+    auth_id = user.auth_user_id
+    # Commit revocation before calling external API. Never restore access on API failure.
+    user.is_active = False
+    user.activation_status = "INACTIVE"
+    db.session.commit()
+    try:
+        delete_auth_user(auth_id)
+    except SupabaseInviteError as exc:
+        current_app.logger.error('Supabase Auth deletion failed for application user %s: %s', user_uuid, type(exc).__name__)
+        flash('Application access disabled, but Supabase Auth deletion failed. Retry Delete User or contact an administrator.', 'danger')
+        return redirect(url_for('management.users'))
+    # Auth is now gone. Mark the app record as no longer linked to a live identity.
+    try:
+        user = db.session.get(AppUser, user_uuid)
+        user.auth_user_id = None
+        user.activation_status = "DELETED"
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        current_app.logger.error('Supabase Auth deleted but local identity cleanup failed for application user %s', user_uuid)
+        flash('Supabase account deleted, but local cleanup needs administrator reconciliation. Access remains disabled.', 'warning')
+        return redirect(url_for('management.users'))
+    current_app.logger.info('Administrator %s removed Supabase identity for application user %s', g.current_user.id, user_uuid)
+    flash('User removed from Supabase Authentication. Historical application records were preserved.', 'success')
+    return redirect(url_for('management.users'))
+
+
+@admin_bp.post('/users/<user_id>/activate')
+@roles_required('ADMIN')
+def activate_user(user_id):
+    """Invite or recover Auth identity; never grant login before password setup."""
+    csrf_check()
+    user = db.session.execute(select(AppUser).where(AppUser.id == _uuid(user_id)).with_for_update()).scalar_one_or_none()
+    if user is None:
+        abort(404)
+    if user.activation_status == 'DELETED':
+        return _fail('Deleted users cannot be reactivated.', 'management.users')
+    if user.is_active:
+        return _fail('User is already active.', 'management.users')
+    if user.auth_user_id:
+        try:
+            remote = get_auth_user(user.auth_user_id)
+        except SupabaseInviteError:
+            return _fail('Unable to verify Supabase account. Try again later.', 'management.users')
+        if remote and str(remote.get('email', '')).lower() != user.email.lower():
+            return _fail('Supabase identity email does not match. Contact an administrator.', 'management.users')
+    else:
+        remote = None
+    try:
+        if remote:
+            send_password_recovery(user.email)
+        else:
+            result = invite_user_with_redirect(user.email)
+            new_id = UUID(str(result['id']))
+            user.auth_user_id = new_id
+    except (SupabaseInviteError, KeyError, ValueError, TypeError):
+        return _fail('Unable to send activation email. Check Supabase Auth logs and rate limits.', 'management.users')
+    user.is_active = False
+    user.activation_status = 'PENDING_ACTIVATION'
+    user.activation_requested_at = datetime.now(timezone.utc)
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        current_app.logger.error('Activation email sent but local state update failed for user %s', user_id)
+        return _fail('Email may have been sent but account update failed. Contact an administrator.', 'management.users')
+    flash('Activation email requested. User stays inactive until password setup is complete.', 'success')
     return redirect(url_for('management.users'))
 
 

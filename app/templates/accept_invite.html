@@ -13,7 +13,7 @@
   const token = params.get('access_token');
   const input = document.getElementById('access_token');
   const button = document.getElementById('submit-invite');
-  if (token && params.get('type') === 'invite') { input.value = token; button.disabled = false; }
+  if (token && ['invite', 'recovery'].includes(params.get('type'))) { input.value = token; button.disabled = false; }
   else { document.getElementById('invite-error').classList.remove('d-none'); }
   history.replaceState(null, '', window.location.pathname);
   document.getElementById('invite-form').addEventListener('submit', function (e) {

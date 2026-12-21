@@ -17,6 +17,8 @@ class AppUser(db.Model):
     display_name = db.Column(db.String(150), nullable=False)
     role = db.Column(db.String(20), nullable=False, default="VIEWER")
     is_active = db.Column(db.Boolean, nullable=False, default=True)
+    activation_status = db.Column(db.String(20), nullable=False, default="ACTIVE")
+    activation_requested_at = db.Column(db.DateTime(timezone=True), nullable=True)
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
     updated_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
 
@@ -26,7 +28,7 @@ class Team(db.Model):
     id = db.Column(UUID(as_uuid=True), primary_key=True, default=uid)
     name = db.Column(db.String(120), nullable=False)
     description = db.Column(db.Text)
-    is_active = db.Column(db.Boolean, nullable=False, default=True)
+    is_active = db.Column(db.Boolean, nullable=False, default=True) 
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
 
 class UserTeam(db.Model):
