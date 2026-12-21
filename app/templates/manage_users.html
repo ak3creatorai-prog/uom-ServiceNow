@@ -1,0 +1,42 @@
+{% extends 'base.html' %}{% block title %}Users · UoM ServiceNow{% endblock %}
+{% block content %}
+<div class="directory-heading"><div><span class="directory-eyebrow">ADMINISTRATION / USERS</span><h1>People directory</h1><p>Manage application users, access and team memberships.</p></div><button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#inviteModal"><i class="bi bi-person-plus me-2"></i>Invite user</button></div>
+<div class="directory-toolbar"><div><strong>{{ users|length }} team members</strong><span class="text-muted small ms-2">Across your service desk</span></div><div class="directory-search"><i class="bi bi-search"></i><input id="userSearch" type="search" placeholder="Search people..." aria-label="Search people"></div></div>
+<div class="row g-4" id="userDirectory">
+{% for user in users %}
+<div class="col-xl-3 col-lg-4 col-md-6 user-directory-item"><article class="person-card">
+<div class="person-cover person-cover-{{ loop.index0 % 4 }}"><span class="person-role">{{ user.role|title }}</span></div>
+<div class="person-main"><div class="person-avatar">{{ (user.display_name or user.username)[:1]|upper }}</div><h2>{{ user.display_name }}</h2><p class="person-handle">@{{ user.username }}</p><p class="person-email" title="{{ user.email }}"><i class="bi bi-envelope me-2"></i>{{ user.email }}</p>
+<div class="person-tags"><span class="directory-status {{ 'is-active' if user.is_active else 'is-inactive' }}">{{ 'Active' if user.is_active else 'Inactive' }}</span><span class="person-team-count">{{ by_user.get(user.id, [])|length }} teams</span></div>
+<div class="person-team-list">{% for team in teams if team.id in by_user.get(user.id, []) %}<span>{{ team.name }}</span>{% else %}<span class="text-muted">No team assigned</span>{% endfor %}</div>
+</div><div class="person-actions"><button class="btn btn-outline-secondary w-100" data-bs-toggle="modal" data-bs-target="#user-{{ loop.index }}"><i class="bi bi-pencil-square me-2"></i>Manage user</button></div></article></div>
+{% else %}<div class="col-12"><div class="directory-panel p-5 text-center text-muted">No application users yet.</div></div>{% endfor %}
+</div>
+{% for user in users %}
+<div class="modal fade" id="user-{{ loop.index }}" tabindex="-1" aria-labelledby="user-label-{{ loop.index }}" aria-hidden="true"><div class="modal-dialog modal-dialog-centered modal-lg"><div class="modal-content"><div class="modal-header"><h2 class="modal-title fs-5" id="user-label-{{ loop.index }}">Manage {{ user.display_name }}</h2><button class="btn-close" type="button" data-bs-dismiss="modal" aria-label="Close"></button></div><div class="modal-body"><form method="post" action="{{ url_for('management.update_user',user_id=user.id) }}" class="row g-3 align-items-end"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><div class="col-sm-5"><label class="form-label">Role</label><select class="form-select" name="role">{% for role in ['ADMIN','AGENT','VIEWER'] %}<option value="{{ role }}" {{ 'selected' if user.role==role else '' }}>{{ role }}</option>{% endfor %}</select></div><div class="col-sm-4"><label class="form-label">Account status</label><select class="form-select" name="is_active"><option value="1" {{ 'selected' if user.is_active else '' }}>Active</option><option value="0" {{ 'selected' if not user.is_active else '' }}>Inactive</option></select></div><div class="col-sm-3"><button class="btn btn-primary w-100">Save access</button></div></form><hr class="my-4"><form method="post" action="{{ url_for('management.update_memberships',user_id=user.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label class="form-label fw-semibold">Team memberships</label><div class="d-flex flex-wrap gap-3 mb-3">{% for team in teams if team.is_active %}<label class="form-check-label"><input class="form-check-input" type="checkbox" name="team_ids" value="{{ team.id }}" {{ 'checked' if team.id in by_user.get(user.id, []) else '' }}> {{ team.name }}</label>{% else %}<span class="text-muted small">Create a team first.</span>{% endfor %}</div><button class="btn btn-outline-primary">Save memberships</button></form></div></div></div></div>
+{% endfor %}
+<div class="modal fade" id="inviteModal" tabindex="-1" aria-labelledby="inviteLabel" aria-hidden="true"><div class="modal-dialog modal-dialog-centered modal-xl"><div class="modal-content"><div class="modal-header"><h2 class="modal-title fs-5" id="inviteLabel">Invite a new user</h2><button class="btn-close" type="button" data-bs-dismiss="modal" aria-label="Close"></button></div><div class="modal-body"><p class="text-muted small">Send a Supabase invitation so the new user can set their own password.</p><div class="card mb-4"><div class="card-header fw-semibold">Create and invite user</div><div class="card-body">
+<form method="post" action="{{ url_for('management.invite_new_user') }}" class="row g-3">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<div class="col-md-3"><label class="form-label">Username</label><input class="form-control" name="username" minlength="3" maxlength="80" pattern="[A-Za-z0-9_.-]+" required></div>
+<div class="col-md-4"><label class="form-label">Email</label><input class="form-control" name="email" type="email" maxlength="254" required></div>
+<div class="col-md-3"><label class="form-label">Display name</label><input class="form-control" name="display_name" maxlength="150" required></div>
+<div class="col-md-2"><label class="form-label">Role</label><select class="form-select" name="role"><option>VIEWER</option><option>AGENT</option><option>ADMIN</option></select></div>
+<div class="col-md-9"><label class="form-label">Initial teams (optional)</label><div class="d-flex gap-3 flex-wrap">{% for team in teams if team.is_active %}<label><input type="checkbox" name="team_ids" value="{{ team.id }}"> {{ team.name }}</label>{% else %}<span class="text-muted small">No active teams</span>{% endfor %}</div></div>
+<div class="col-md-3"><button class="btn btn-primary w-100">Send invitation</button></div>
+</form></div></div>
+<details class="mb-4"><summary class="mb-2">Link an existing Supabase Auth account manually</summary>
+
+<div class="card mb-4"><div class="card-header fw-semibold">Link Supabase Auth user</div><div class="card-body">
+<form method="post" action="{{ url_for('management.create_user') }}" class="row g-3">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<div class="col-md-3"><label class="form-label">Username</label><input class="form-control" name="username" maxlength="80" required></div>
+<div class="col-md-4"><label class="form-label">Email</label><input class="form-control" type="email" name="email" maxlength="254" required></div>
+<div class="col-md-3"><label class="form-label">Display name</label><input class="form-control" name="display_name" maxlength="150" required></div>
+<div class="col-md-2"><label class="form-label">Role</label><select class="form-select" name="role"><option>VIEWER</option><option>AGENT</option><option>ADMIN</option></select></div>
+<div class="col-md-9"><label class="form-label">Supabase Auth UID</label><input class="form-control font-monospace" name="auth_user_id" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" required></div>
+<div class="col-md-3 d-flex align-items-end"><button class="btn btn-primary w-100">Link user</button></div>
+</form></div></div></details>
+</div></div></div></div>
+{% endblock %}
+{% block extra_scripts %}<script>document.getElementById('userSearch')?.addEventListener('input',function(){const q=this.value.toLowerCase();document.querySelectorAll('.user-directory-item').forEach(card=>card.hidden=!card.textContent.toLowerCase().includes(q));});</script>{% endblock %}

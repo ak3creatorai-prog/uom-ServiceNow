@@ -1,0 +1,70 @@
+{% extends 'base.html' %}
+{% block title %}{{ ticket.ticket_number }} · UoM ServiceNow{% endblock %}
+{% block content %}
+<div class="directory-heading"><div><span class="directory-eyebrow">INCIDENTS / {{ ticket.ticket_number }}</span><h1>{{ ticket.title }}</h1><p>Created {{ ticket.created_at.strftime('%d %B %Y at %H:%M UTC') }}</p></div><a class="btn btn-outline-secondary" href="{{ url_for('incidents.index') }}">Back to incidents</a></div>
+<div class="row g-4"><div class="col-lg-8"><div class="directory-panel p-4 mb-4"><div class="d-flex flex-wrap gap-2 mb-4"><span class="incident-priority priority-{{ ticket.priority_code|lower }}">{{ ticket.priority_code }}</span><span class="directory-status">{{ ticket.status.replace('_',' ')|title }}</span></div><h2 class="h5 mb-3">Description</h2><div class="incident-description">{{ ticket.description }}</div></div>{% if g.current_user.role != 'VIEWER' and ticket.status not in ['CLOSED','CANCELLED'] %}
+<section class="directory-panel p-4 mb-4" id="post-comment" aria-labelledby="post-comment-heading">
+  <div class="d-flex align-items-center gap-2 mb-3"><i class="bi bi-pencil-square text-success"></i><h2 id="post-comment-heading" class="h5 mb-0">Post a comment</h2></div>
+  <form method="post" action="{{ url_for('incidents.add_comment',ticket_id=ticket.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label class="form-label" for="comment_text">Share an update or investigation note</label>
+    <textarea id="comment_text" name="comment_text" class="form-control" rows="4" maxlength="10000" placeholder="Write your comment here..." required></textarea>
+    <div class="d-flex justify-content-end mt-3"><button type="submit" class="btn btn-primary"><i class="bi bi-send me-2"></i>Post Comment</button></div>
+  </form>
+</section>
+{% endif %}
+<section class="directory-panel p-4 mb-4" id="comments" aria-labelledby="comments-heading">
+  <div class="d-flex justify-content-between align-items-center mb-3"><h2 id="comments-heading" class="h5 mb-0">Comments &amp; activity</h2><span class="directory-count">{{ comments.total }} entries</span></div>
+  <p class="small text-muted mb-3">Latest updates first. Assignment and team changes are added automatically.</p>
+  {% for comment in comments.items %}
+  {% set author = authors.get(comment.author_id) %}
+  {% set system_activity = comment.comment_text.startswith('[System activity] ') %}
+  <article class="incident-comment {{ 'incident-system-activity' if system_activity else '' }}">
+    <div class="incident-comment-avatar" aria-hidden="true">{% if system_activity %}<i class="bi bi-arrow-left-right"></i>{% else %}{{ (author.display_name[:2] if author else '??')|upper }}{% endif %}</div>
+    <div class="incident-comment-body">
+      <div class="d-flex flex-wrap justify-content-between gap-2"><strong>{{ 'System activity · Updated by ' ~ (author.display_name if author else 'Unknown user') if system_activity else (author.display_name if author else 'Unknown user') }}</strong><time class="text-muted small" datetime="{{ comment.created_at.isoformat() }}">{{ comment.created_at.strftime('%d %b %Y, %H:%M UTC') }}</time></div>
+      <div class="incident-comment-text">{{ comment.comment_text[18:] if system_activity else comment.comment_text }}</div>
+    </div>
+  </article>
+  {% else %}<p class="text-muted">No comments or assignment activity yet.</p>{% endfor %}
+  {% if comments.pages > 1 %}<nav class="d-flex justify-content-between align-items-center my-3" aria-label="Comment pages"><span class="small text-muted">Page {{ comments.page }} of {{ comments.pages }} · {{ comments.total }} total</span><div class="d-flex gap-2">{% if comments.has_prev %}<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('incidents.detail',ticket_id=ticket.id,comments_page=comments.prev_num) }}#comments">Newer entries</a>{% endif %}{% if comments.has_next %}<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('incidents.detail',ticket_id=ticket.id,comments_page=comments.next_num) }}#comments">Older entries</a>{% endif %}</div></nav>{% endif %}
+  {% if ticket.status in ['CLOSED','CANCELLED'] %}<p class="text-muted small mt-3 mb-0">This incident is read-only; previous comments and activity remain visible.</p>{% endif %}
+</section>
+<section class="directory-panel p-4 mb-4" id="attachments" aria-labelledby="attachments-heading">
+<div class="d-flex justify-content-between align-items-center mb-3"><h2 class="h5 mb-0" id="attachments-heading"><i class="bi bi-paperclip me-2"></i>Attachments</h2><span class="directory-count">{{ attachments|length }} / 5 files</span></div>
+<p class="small text-muted">Private files · JPG, PNG, PDF, TXT, LOG · maximum 10 MB per file.</p>
+{% if g.current_user.role != 'VIEWER' and ticket.status not in ['CLOSED','CANCELLED'] and attachments|length < 5 %}
+<form method="post" action="{{ url_for('incidents.upload_attachment',ticket_id=ticket.id) }}" enctype="multipart/form-data" class="row g-2 align-items-end mb-4">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<div class="col-sm-8"><label for="attachment" class="form-label">Choose a supporting file</label><input type="file" class="form-control" id="attachment" name="attachment" accept=".jpg,.jpeg,.png,.pdf,.txt,.log" required></div>
+<div class="col-sm-4"><button class="btn btn-primary w-100" type="submit"><i class="bi bi-cloud-arrow-up me-2"></i>Upload File</button></div></form>{% endif %}
+{% for item in attachments %}<div class="d-flex align-items-center gap-3 border-top py-3">
+<i class="bi bi-file-earmark fs-4 text-secondary"></i><div class="flex-grow-1 min-width-0"><strong class="text-break">{{ item.original_filename }}</strong><div class="small text-muted">{{ '%.1f'|format(item.size_bytes / 1048576) }} MB · {{ uploaders.get(item.uploaded_by, 'Unknown') }} · {{ item.uploaded_at.strftime('%d %b %Y %H:%M UTC') }}</div></div>
+<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('incidents.download_attachment',ticket_id=ticket.id,attachment_id=item.id) }}" aria-label="Download {{ item.original_filename }}"><i class="bi bi-download"></i> Download</a>
+{% if g.current_user.role == 'ADMIN' or (g.current_user.role != 'VIEWER' and item.uploaded_by == g.current_user.id) %}{% if ticket.status not in ['CLOSED','CANCELLED'] %}
+<form method="post" action="{{ url_for('incidents.remove_attachment',ticket_id=ticket.id,attachment_id=item.id) }}" onsubmit="return confirm('Remove this attachment from the active list?')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-sm btn-outline-danger" type="submit" aria-label="Remove {{ item.original_filename }}"><i class="bi bi-trash"></i></button></form>{% endif %}{% endif %}
+</div>{% else %}<p class="text-muted mb-0">No attachments uploaded yet.</p>{% endfor %}
+</section>
+<div class="directory-panel p-4"><h2 class="h5">Activity history</h2><div class="incident-timeline mt-3">{% for event in history %}<div class="incident-timeline-entry"><strong>{{ event.to_status.replace('_',' ')|title }}</strong><div class="small text-muted">{{ event.created_at.strftime('%d %b %Y %H:%M UTC') }}</div>{% if event.reason %}<p class="mb-0">{{ event.reason }}</p>{% endif %}</div>{% else %}<p class="text-muted">No status history.</p>{% endfor %}</div></div></div>
+<div class="col-lg-4"><div class="directory-panel p-4"><h2 class="h5 mb-4">Incident details</h2><dl class="incident-meta"><dt>Number</dt><dd>{{ ticket.ticket_number }}</dd><dt>Category</dt><dd>{{ category.name if category else '—' }}</dd><dt>Subcategory</dt><dd>{{ subcategory.name if subcategory else '—' }}</dd><dt>Environment</dt><dd>{{ ticket.environment or '—' }}</dd><dt>Owning team</dt><dd>{{ team.name if team else '—' }}</dd><dt>Assigned to</dt><dd>{{ assignee.display_name if assignee else 'Unassigned' }}</dd><dt>Reported by</dt><dd>{{ creator.display_name if creator else '—' }}</dd><dt>Last updated</dt><dd>{{ ticket.updated_at.strftime('%d %b %Y %H:%M UTC') }}</dd></dl></div><div class="directory-panel p-4 mt-3">
+<h2 class="h5 mb-3">Workflow actions</h2>
+{% if g.current_user.role != 'VIEWER' and ticket.status not in ['CLOSED','CANCELLED','REVIEW'] %}
+<form method="post" action="{{ url_for('incidents.assign', ticket_id=ticket.id) }}" class="mb-4">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="version" value="{{ ticket.version }}">
+<label class="form-label fw-semibold" for="owning_team_id">Owning team</label>
+<select class="form-select mb-2" id="owning_team_id" name="owning_team_id" required>
+{% for t in active_teams %}{% if g.current_user.role == 'ADMIN' or t.id == ticket.owning_team_id %}<option value="{{ t.id }}" {{ 'selected' if t.id == ticket.owning_team_id else '' }}>{{ t.name }}</option>{% endif %}{% endfor %}</select>
+<label class="form-label fw-semibold" for="assignee_id">Assign to</label>
+<select class="form-select mb-3" id="assignee_id" name="assignee_id" required><option value="">Select an agent</option>
+{% for u in active_users %}<option value="{{ u.id }}" {{ 'selected' if ticket.assignee_id == u.id else '' }}>{{ u.display_name }}</option>{% endfor %}</select>
+<button class="btn btn-outline-secondary w-100">Save assignment</button></form>{% endif %}
+{% for action in workflow_actions %}
+<form method="post" action="{{ url_for('incidents.workflow', ticket_id=ticket.id) }}" class="border-top pt-3 mt-3">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="version" value="{{ ticket.version }}"><input type="hidden" name="action" value="{{ action }}">
+{% if action == 'resolve' %}<label class="form-label" for="summary-{{ action }}">Resolution summary *</label><textarea class="form-control mb-2" id="summary-{{ action }}" name="resolution_summary" rows="3" maxlength="10000" required></textarea>{% endif %}
+{% if action in ['pending','hold','reject_review','reopen','cancel'] %}<label class="form-label" for="reason-{{ action }}">{{ action.replace('_',' ')|title }} reason *</label><textarea class="form-control mb-2" id="reason-{{ action }}" name="reason" rows="2" maxlength="5000" required></textarea>{% endif %}
+<button class="btn {{ 'btn-outline-danger' if action in ['cancel','reject_review'] else 'btn-primary' }} w-100">{{ {'start':'Start work','pending':'Request information','hold':'Put on hold','resume':'Resume work','resolve':'Resolve incident','submit_review':'Submit for review','approve_review':'Approve & close','reject_review':'Reject resolution','reopen':'Reopen incident','cancel':'Cancel incident'}.get(action,action) }}</button>
+</form>{% endfor %}
+{% if not workflow_actions and ticket.status in ['CLOSED','CANCELLED'] %}<p class="text-muted small">No further actions available for your role.</p>{% endif %}
+</div><div class="directory-panel p-4 mt-3"><div class="d-flex align-items-center justify-content-between mb-3"><h2 class="h5 mb-0">Incident SLAs</h2><small class="text-muted">Business hours · Europe/London</small></div>{% if sla_data %}<div class="row g-3">{% for sla in sla_data if sla.cycle == (sla_data | map(attribute='cycle') | max) %}<div class="col-12"><div class="sla-metric"><div class="d-flex justify-content-between"><strong>{{ sla.kind|title }} SLA</strong><span class="sla-pill {{ 'sla-breach' if sla.breached else 'sla-warning' if sla.warning else 'sla-ok' }}">{{ 'Breached' if sla.breached else 'Warning' if sla.warning else 'On track' }}</span></div><div class="small text-muted mt-2">{{ (sla.elapsed / 60)|round(1) }} / {{ (sla.target / 60)|int }} business minutes · {{ sla.state|title }}</div><div class="progress mt-2" style="height:8px"><div class="progress-bar {{ 'bg-danger' if sla.breached else 'bg-warning' if sla.warning else 'bg-success' }}" role="progressbar" style="width:{{ [sla.percent,100]|min }}%" aria-valuenow="{{ [sla.percent,100]|min }}" aria-valuemin="0" aria-valuemax="100"></div></div></div></div>{% endfor %}</div>{% else %}<p class="text-muted">SLA tracking has not been initialized for this incident. Run the backfill command.</p>{% endif %}</div></div></div>
+{% endblock %}

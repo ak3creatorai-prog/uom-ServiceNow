@@ -1,0 +1,22 @@
+{% extends 'base.html' %}
+{% block title %}New incident · UoM ServiceNow{% endblock %}
+{% block content %}
+<div class="directory-heading"><div><span class="directory-eyebrow">INCIDENTS / NEW</span><h1>Report an incident</h1><p>Describe the disruption and select the owning team.</p></div><a class="btn btn-outline-secondary" href="{{ url_for('incidents.index') }}">Back to incidents</a></div>
+{% if not categories %}<div class="alert alert-warning">No active incident categories exist. {% if g.current_user.role == 'ADMIN' %}<a href="{{ url_for('incidents.categories_admin') }}">Create a category first</a>.{% else %}Ask an administrator to configure incident categories.{% endif %}</div>{% endif %}
+<form method="post" class="directory-panel p-4 incident-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><div class="row g-4">
+<div class="col-md-8"><label class="form-label fw-semibold" for="title">Incident title *</label><input class="form-control" id="title" name="title" maxlength="250" value="{{ request.form.get('title','') }}" required></div>
+<div class="col-md-4"><label class="form-label fw-semibold" for="priority">Priority *</label><select id="priority" class="form-select" name="priority">{% for p in ['P1','P2','P3','P4'] %}<option value="{{ p }}" {{ 'selected' if request.form.get('priority','P3')==p else '' }}>{{ p }} — {{ {'P1':'Critical','P2':'High','P3':'Medium','P4':'Low'}[p] }}</option>{% endfor %}</select></div>
+<div class="col-12"><label class="form-label fw-semibold" for="description">Description *</label><textarea class="form-control" id="description" name="description" rows="5" maxlength="20000" required>{{ request.form.get('description','') }}</textarea></div>
+<div class="col-md-6"><label class="form-label fw-semibold" for="category">Category *</label><select id="category" class="form-select" name="category_id" required><option value="">Choose category</option>{% for c in categories %}<option value="{{ c.id }}" {{ 'selected' if request.form.get('category_id')==c.id|string else '' }}>{{ c.name }}</option>{% endfor %}</select></div>
+<div class="col-md-6"><label class="form-label fw-semibold" for="subcategory">Subcategory</label><select id="subcategory" class="form-select" name="subcategory_id"><option value="">None</option>{% for sub in subcategories %}<option value="{{ sub.id }}" data-category="{{ sub.category_id }}" {{ 'selected' if request.form.get('subcategory_id')==sub.id|string else '' }}>{{ sub.name }}</option>{% endfor %}</select></div>
+<div class="col-md-6"><label class="form-label fw-semibold" for="team">Owning team *</label><select id="team" class="form-select" name="owning_team_id" required><option value="">Choose team</option>{% for t in teams %}<option value="{{ t.id }}" {{ 'selected' if request.form.get('owning_team_id')==t.id|string else '' }}>{{ t.name }}</option>{% endfor %}</select></div>
+<div class="col-md-6"><label class="form-label fw-semibold" for="assignee">Assignee (optional)</label><select id="assignee" class="form-select" name="assignee_id"><option value="">Unassigned — New</option>{% for u in users %}<option value="{{ u.id }}" {{ 'selected' if request.form.get('assignee_id')==u.id|string else '' }}>{{ u.display_name }} ({{ u.username }})</option>{% endfor %}</select><small class="text-muted">Cross-team assignment is supported.</small></div>
+<div class="col-md-6"><label class="form-label fw-semibold" for="environment">Environment</label><input id="environment" class="form-control" name="environment" maxlength="100" value="{{ request.form.get('environment','') }}" placeholder="Production, UAT, Development..."></div>
+<div class="col-12 d-flex justify-content-end gap-2"><a class="btn btn-outline-secondary" href="{{ url_for('incidents.index') }}">Cancel</a><button class="btn btn-primary" {% if not categories or not teams %}disabled{% endif %}>Create incident</button></div>
+</div></form>
+{% endblock %}
+{% block extra_scripts %}<script>
+const category=document.getElementById('category'), sub=document.getElementById('subcategory');
+function syncSubcategories(){const selected=category.value;for(const option of sub.options){if(!option.value)continue;option.hidden=option.dataset.category!==selected;if(option.hidden&&option.selected)sub.value='';}}
+category.addEventListener('change',syncSubcategories);syncSubcategories();
+</script>{% endblock %}

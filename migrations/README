@@ -1,0 +1,2 @@
+Single-database Flask-Migrate configuration. Review revisions before applying them.
+Never run flask db upgrade against production automatically on Vercel startup.

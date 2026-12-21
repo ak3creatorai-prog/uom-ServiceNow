@@ -1,0 +1,55 @@
+{% extends 'base.html' %}
+{% block title %}{{ ticket.ticket_number }} · UoM ServiceNow{% endblock %}
+{% block content %}
+<div class="directory-heading"><div><span class="directory-eyebrow">SERVICE REQUESTS / {{ ticket.ticket_number }}</span><h1>{{ ticket.title }}</h1><p>Created {{ ticket.created_at.strftime('%d %B %Y at %H:%M UTC') }}</p></div><a class="btn btn-outline-secondary" href="{{ url_for('service_requests.index') }}">Back to service requests</a></div>
+<div class="row g-4"><div class="col-lg-8"><div class="directory-panel p-4 mb-4"><div class="d-flex flex-wrap gap-2 mb-4"><span class="incident-priority priority-{{ ticket.priority_code|lower }}">{{ ticket.priority_code }}</span><span class="directory-status">{{ ticket.status.replace('_',' ')|title }}</span></div><h2 class="h5 mb-3">Description</h2><div class="incident-description">{{ ticket.description }}</div></div>{% if g.current_user.role != 'VIEWER' and ticket.status not in ['COMPLETED','CANCELLED'] %}
+<section class="directory-panel p-4 mb-4" id="post-comment" aria-labelledby="post-comment-heading">
+  <div class="d-flex align-items-center gap-2 mb-3"><i class="bi bi-pencil-square text-success"></i><h2 id="post-comment-heading" class="h5 mb-0">Post a comment</h2></div>
+  <form method="post" action="{{ url_for('service_requests.add_comment',ticket_id=ticket.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label class="form-label" for="comment_text">Share an update or investigation note</label>
+    <textarea id="comment_text" name="comment_text" class="form-control" rows="4" maxlength="10000" placeholder="Write your comment here..." required></textarea>
+    <div class="d-flex justify-content-end mt-3"><button type="submit" class="btn btn-primary"><i class="bi bi-send me-2"></i>Post Comment</button></div>
+  </form>
+</section>
+{% endif %}
+<section class="directory-panel p-4 mb-4" id="comments" aria-labelledby="comments-heading">
+  <div class="d-flex justify-content-between align-items-center mb-3"><h2 id="comments-heading" class="h5 mb-0">Comments &amp; activity</h2><span class="directory-count">{{ comments.total }} entries</span></div>
+  <p class="small text-muted mb-3">Latest updates first. Assignment and team changes are added automatically.</p>
+  {% for comment in comments.items %}
+  {% set author = authors.get(comment.author_id) %}
+  {% set system_activity = comment.comment_text.startswith('[System activity] ') %}
+  <article class="incident-comment {{ 'incident-system-activity' if system_activity else '' }}">
+    <div class="incident-comment-avatar" aria-hidden="true">{% if system_activity %}<i class="bi bi-arrow-left-right"></i>{% else %}{{ (author.display_name[:2] if author else '??')|upper }}{% endif %}</div>
+    <div class="incident-comment-body">
+      <div class="d-flex flex-wrap justify-content-between gap-2"><strong>{{ 'System activity · Updated by ' ~ (author.display_name if author else 'Unknown user') if system_activity else (author.display_name if author else 'Unknown user') }}</strong><time class="text-muted small" datetime="{{ comment.created_at.isoformat() }}">{{ comment.created_at.strftime('%d %b %Y, %H:%M UTC') }}</time></div>
+      <div class="incident-comment-text">{{ comment.comment_text[18:] if system_activity else comment.comment_text }}</div>
+    </div>
+  </article>
+  {% else %}<p class="text-muted">No comments or assignment activity yet.</p>{% endfor %}
+  {% if comments.pages > 1 %}<nav class="d-flex justify-content-between align-items-center my-3" aria-label="Comment pages"><span class="small text-muted">Page {{ comments.page }} of {{ comments.pages }} · {{ comments.total }} total</span><div class="d-flex gap-2">{% if comments.has_prev %}<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('service_requests.detail',ticket_id=ticket.id,comments_page=comments.prev_num) }}#comments">Newer entries</a>{% endif %}{% if comments.has_next %}<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('service_requests.detail',ticket_id=ticket.id,comments_page=comments.next_num) }}#comments">Older entries</a>{% endif %}</div></nav>{% endif %}
+  {% if ticket.status in ['COMPLETED','CANCELLED'] %}<p class="text-muted small mt-3 mb-0">This service request is read-only; previous comments and activity remain visible.</p>{% endif %}
+</section>
+<div class="directory-panel p-4"><h2 class="h5">Activity history</h2><div class="incident-timeline mt-3">{% for event in history %}<div class="incident-timeline-entry"><strong>{{ event.to_status.replace('_',' ')|title }}</strong><div class="small text-muted">{{ event.created_at.strftime('%d %b %Y %H:%M UTC') }}</div>{% if event.reason %}<p class="mb-0">{{ event.reason }}</p>{% endif %}</div>{% else %}<p class="text-muted">No status history.</p>{% endfor %}</div></div></div>
+<div class="col-lg-4"><div class="directory-panel p-4"><h2 class="h5 mb-4">Service Request details</h2><dl class="incident-meta"><dt>Number</dt><dd>{{ ticket.ticket_number }}</dd><dt>Category</dt><dd>{{ category.name if category else '—' }}</dd><dt>Subcategory</dt><dd>{{ subcategory.name if subcategory else '—' }}</dd><dt>Environment</dt><dd>{{ ticket.environment or '—' }}</dd><dt>Owning team</dt><dd>{{ team.name if team else '—' }}</dd><dt>Assigned to</dt><dd>{{ assignee.display_name if assignee else 'Unassigned' }}</dd><dt>Reported by</dt><dd>{{ creator.display_name if creator else '—' }}</dd><dt>Last updated</dt><dd>{{ ticket.updated_at.strftime('%d %b %Y %H:%M UTC') }}</dd></dl></div><div class="directory-panel p-4 mt-3">
+<h2 class="h5 mb-3">Workflow actions</h2>
+{% if g.current_user.role != 'VIEWER' and ticket.status not in ['COMPLETED','CANCELLED'] %}
+<form method="post" action="{{ url_for('service_requests.assign', ticket_id=ticket.id) }}" class="mb-4">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="version" value="{{ ticket.version }}">
+<label class="form-label fw-semibold" for="owning_team_id">Owning team</label>
+<select class="form-select mb-2" id="owning_team_id" name="owning_team_id" required>
+{% for t in active_teams %}{% if g.current_user.role == 'ADMIN' or t.id == ticket.owning_team_id %}<option value="{{ t.id }}" {{ 'selected' if t.id == ticket.owning_team_id else '' }}>{{ t.name }}</option>{% endif %}{% endfor %}</select>
+<label class="form-label fw-semibold" for="assignee_id">Assign to</label>
+<select class="form-select mb-3" id="assignee_id" name="assignee_id" required><option value="">Select an agent</option>
+{% for u in active_users %}<option value="{{ u.id }}" {{ 'selected' if ticket.assignee_id == u.id else '' }}>{{ u.display_name }}</option>{% endfor %}</select>
+<button class="btn btn-outline-secondary w-100">Save assignment</button></form>{% endif %}
+{% for action in workflow_actions %}
+<form method="post" action="{{ url_for('service_requests.workflow', ticket_id=ticket.id) }}" class="border-top pt-3 mt-3">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="version" value="{{ ticket.version }}"><input type="hidden" name="action" value="{{ action }}">
+{% if action == 'complete' %}<label class="form-label" for="summary-{{ action }}">Completion summary *</label><textarea class="form-control mb-2" id="summary-{{ action }}" name="completion_summary" rows="3" maxlength="10000" required></textarea>{% endif %}
+{% if action in ['hold','cancel'] %}<label class="form-label" for="reason-{{ action }}">{{ action.replace('_',' ')|title }} reason *</label><textarea class="form-control mb-2" id="reason-{{ action }}" name="reason" rows="2" maxlength="5000" required></textarea>{% endif %}
+<button class="btn {{ 'btn-outline-danger' if action in ['cancel'] else 'btn-primary' }} w-100">{{ {'start':'Start work','hold':'Put on hold','resume':'Resume work','complete':'Complete request','cancel':'Cancel request'}.get(action,action) }}</button>
+</form>{% endfor %}
+{% if not workflow_actions and ticket.status in ['COMPLETED','CANCELLED'] %}<p class="text-muted small">No further actions available for your role.</p>{% endif %}
+</div><div class="notice-panel mt-3"><i class="bi bi-info-circle"></i>Service Requests do not have SLA calculations.</div></div></div>
+{% endblock %}
