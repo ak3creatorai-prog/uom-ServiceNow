@@ -1,13 +1,14 @@
-"""Admin-only user and team administration. No schema changes."""
+"""Admin-only user and team administration."""
 from uuid import UUID
-from datetime import datetime, timezone
 import re
 from flask import current_app
-from .supabase_invites import invite_user_with_redirect, delete_auth_user, send_password_recovery, get_auth_user, SupabaseInviteError
-from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
+from .supabase_invites import invite_user_with_redirect, delete_auth_user, send_password_recovery, get_auth_user, SupabaseInviteError, create_auth_user, admin_set_password
+from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for, make_response, session
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from .auth import csrf_check, roles_required
+from .account_security import (TEMPORARY, EMAIL, METHODS, temporary_password,
+                               pending, revoke, audit, now)
 from .extensions import db
 from .models.identity import AppUser, Team, UserTeam
 from .models.ticket import Ticket
@@ -54,10 +55,18 @@ def create_user():
     if not auth_id:
         return _fail('Create the user in Supabase Auth first, then provide their Auth UID.', 'management.users')
     auth_uuid = _uuid(auth_id)
+    try:
+        remote = get_auth_user(auth_uuid)
+        if not remote or str(remote.get('email', '')).lower() != email or not remote.get('email_confirmed_at'):
+            return _fail('Auth account must exist with a matching confirmed email.', 'management.users')
+    except SupabaseInviteError:
+        return _fail('Unable to verify Supabase account.', 'management.users')
     user = AppUser(username=username, email=email, display_name=display_name,
                    role=role, auth_user_id=auth_uuid, is_active=True, activation_status="ACTIVE")
     db.session.add(user)
     try:
+        db.session.flush()
+        audit(user, g.current_user.id, 'AUTH_ACCOUNT_LINKED')
         db.session.commit()
     except IntegrityError:
         return _fail('Username, email or Auth UID already exists.', 'management.users')
@@ -88,22 +97,29 @@ def invite_new_user():
     ).limit(1)).first()
     if duplicate:
         return _fail('Username or email is already registered.', 'management.users')
+    method = request.form.get('activation_method', EMAIL)
+    if method not in METHODS:
+        abort(400, 'Unknown creation method')
     if not current_app.config.get('SUPABASE_SECRET_KEY'):
-        return _fail('Invitation service is not configured. Contact the application operator.', 'management.users')
+        return _fail('Account provisioning service is not configured.', 'management.users')
+    password = temporary_password() if method == TEMPORARY else None
+    requested = now()
     try:
-        result = invite_user_with_redirect(email)
+        result = create_auth_user(email, password) if password else invite_user_with_redirect(email)
         auth_id = UUID(str(result['id']))
     except (SupabaseInviteError, KeyError, ValueError, TypeError) as exc:
-        current_app.logger.warning('Invitation failed: %s', type(exc).__name__)
-        return _fail('Unable to invite this user. Check Supabase Auth and email settings.', 'management.users')
+        current_app.logger.warning('Account provisioning failed: %s', type(exc).__name__)
+        return _fail('Unable to create this user. Check Supabase Auth and, for email invitations, mail rate limits.', 'management.users')
     user = AppUser(username=username, email=email, display_name=display_name,
                    role=role, auth_user_id=auth_id, is_active=False, activation_status="PENDING_ACTIVATION",
-                   activation_requested_at=datetime.now(timezone.utc))
+                   activation_requested_at=requested)
+    pending(user, method, requested)
     db.session.add(user)
     try:
         db.session.flush()
         for team_id in selected:
             db.session.add(UserTeam(user_id=user.id, team_id=team_id))
+        audit(user, g.current_user.id, "USER_CREATED", method)
         db.session.commit()
     except Exception:
         db.session.rollback()
@@ -112,7 +128,9 @@ def invite_new_user():
             delete_auth_user(auth_id)
         except SupabaseInviteError:
             current_app.logger.error('Orphaned Supabase invite requires manual reconciliation for auth user %s', auth_id)
-        return _fail('User invitation could not be saved. Check server logs before retrying.', 'management.users')
+        return _fail('User provisioning could not be saved. Check server logs before retrying.', 'management.users')
+    if password:
+        return _show_temporary(user, password)
     flash('Invitation requested. The user can set a password using their email link.', 'success')
     return redirect(url_for('management.users'))
 
@@ -121,29 +139,32 @@ def invite_new_user():
 @roles_required('ADMIN')
 def update_user(user_id):
     csrf_check()
-    user = db.session.get(AppUser, _uuid(user_id))
-    if user is None:
-        abort(404)
     role = request.form.get('role')
-    active = request.form.get('is_active') == '1'
+    status_choice = request.form.get('is_active')
+    if status_choice not in ('0', '1', 'KEEP'):
+        abort(400)
     if role not in ('ADMIN', 'AGENT', 'VIEWER'):
         abort(400)
     # Lock all active administrators to serialize last-admin protection.
-    active_admins = db.session.execute(select(AppUser).where(AppUser.role == 'ADMIN', AppUser.is_active.is_(True)).with_for_update()).scalars().all()
+    active_admins = db.session.execute(select(AppUser).where(AppUser.role == 'ADMIN', AppUser.is_active.is_(True)).order_by(AppUser.id).with_for_update()).scalars().all()
+    user = db.session.execute(select(AppUser).where(AppUser.id == _uuid(user_id)).with_for_update()).scalar_one_or_none()
+    if user is None:
+        abort(404)
+    active = user.is_active if status_choice == 'KEEP' else status_choice == '1'
     if user.role == 'ADMIN' and user.is_active and (role != 'ADMIN' or not active) and len(active_admins) <= 1:
         return _fail('The last active administrator cannot be removed or demoted.', 'management.users')
-    if not active:
+    if status_choice == '0':
         assigned = db.session.execute(select(Ticket.id).where(Ticket.assignee_id == user.id, Ticket.status.notin_(['CLOSED', 'CANCELLED', 'COMPLETED'])).limit(1)).first()
         if assigned:
             return _fail('Reassign active tickets before deactivating this user.', 'management.users')
     if user.activation_status == 'DELETED':
         return _fail('Deleted users cannot be edited.', 'management.users')
     if active and not user.is_active:
-        return _fail('Use Activate & Send Invite. Access remains disabled until password setup.', 'management.users')
+        return _fail('Use the activation options. Access remains disabled until password setup.', 'management.users')
     user.role = role
-    if not active:
-        user.is_active = False
-        user.activation_status = 'INACTIVE'
+    if status_choice == '0':
+        revoke(user)
+        audit(user, g.current_user.id, 'USER_DEACTIVATED')
     db.session.commit()
     flash('User updated.', 'success')
     return redirect(url_for('management.users'))
@@ -184,21 +205,28 @@ def delete_user(user_id):
     if user.auth_user_id is None:
         return _fail('This user has already been removed from Supabase Authentication.', 'management.users')
     auth_id = user.auth_user_id
+    actor_id = g.current_user.id
     # Commit revocation before calling external API. Never restore access on API failure.
-    user.is_active = False
-    user.activation_status = "INACTIVE"
+    revoke(user)
+    version = user.session_version
+    audit(user, actor_id, "USER_DELETE_REQUESTED")
     db.session.commit()
+    user = db.session.execute(select(AppUser).where(AppUser.id == user_uuid).with_for_update()).scalar_one()
+    if user.session_version != version or user.activation_status != "INACTIVE":
+        return _fail("Account changed during deletion. Please retry.", "management.users")
     try:
         delete_auth_user(auth_id)
     except SupabaseInviteError as exc:
+        audit(user, actor_id, 'USER_DELETE_FAILED')
+        db.session.commit()
         current_app.logger.error('Supabase Auth deletion failed for application user %s: %s', user_uuid, type(exc).__name__)
         flash('Application access disabled, but Supabase Auth deletion failed. Retry Delete User or contact an administrator.', 'danger')
         return redirect(url_for('management.users'))
     # Auth is now gone. Mark the app record as no longer linked to a live identity.
     try:
-        user = db.session.get(AppUser, user_uuid)
         user.auth_user_id = None
         user.activation_status = "DELETED"
+        audit(user, actor_id, "USER_DELETED")
         db.session.commit()
     except Exception:
         db.session.rollback()
@@ -210,46 +238,115 @@ def delete_user(user_id):
     return redirect(url_for('management.users'))
 
 
+def _show_temporary(user, password):
+    # Immediate POST response only: never flash, store in session, log or persist.
+    # Invalidate the submitted CSRF token so refresh cannot regenerate a password.
+    session.pop("csrf", None)
+    response = make_response(render_template('temporary_password.html', user=user, password=password))
+    response.headers['Cache-Control'] = 'no-store, private, max-age=0'
+    response.headers['Pragma'] = 'no-cache'
+    response.headers['Referrer-Policy'] = 'no-referrer'
+    return response
+
+
 @admin_bp.post('/users/<user_id>/activate')
 @roles_required('ADMIN')
 def activate_user(user_id):
-    """Invite or recover Auth identity; never grant login before password setup."""
     csrf_check()
-    user = db.session.execute(select(AppUser).where(AppUser.id == _uuid(user_id)).with_for_update()).scalar_one_or_none()
-    if user is None:
+    return _provision_existing(user_id, reset=False)
+
+
+@admin_bp.post('/users/<user_id>/reset-password')
+@roles_required('ADMIN')
+def reset_user_password(user_id):
+    csrf_check()
+    return _provision_existing(user_id, reset=True)
+
+
+def _provision_existing(user_id, reset):
+    method = request.form.get('activation_method', EMAIL)
+    if method not in METHODS:
+        abort(400, 'Unknown activation method')
+    actor_id = g.current_user.id
+    target_id = _uuid(user_id)
+    if target_id == actor_id:
+        return _fail('Another administrator must reset your account.', 'management.users')
+    if not current_app.config.get('SUPABASE_SECRET_KEY'):
+        return _fail('Account provisioning service is not configured.', 'management.users')
+    admins = db.session.execute(select(AppUser).where(
+        AppUser.role == 'ADMIN', AppUser.is_active.is_(True)
+    ).order_by(AppUser.id).with_for_update()).scalars().all()
+    user = db.session.execute(select(AppUser).where(AppUser.id == target_id).with_for_update()).scalar_one_or_none()
+    if not user:
         abort(404)
     if user.activation_status == 'DELETED':
         return _fail('Deleted users cannot be reactivated.', 'management.users')
-    if user.is_active:
-        return _fail('User is already active.', 'management.users')
-    if user.auth_user_id:
-        try:
-            remote = get_auth_user(user.auth_user_id)
-        except SupabaseInviteError:
-            return _fail('Unable to verify Supabase account. Try again later.', 'management.users')
-        if remote and str(remote.get('email', '')).lower() != user.email.lower():
-            return _fail('Supabase identity email does not match. Contact an administrator.', 'management.users')
-    else:
-        remote = None
+    if reset != bool(user.is_active):
+        return _fail('Account status changed; open Manage user again.', 'management.users')
+    if user.role == 'ADMIN' and user.is_active and len(admins) <= 1:
+        return _fail('The last active administrator cannot be reset.', 'management.users')
+    # Verify identity before revoking access; never take over an unrelated email.
+    try:
+        remote = get_auth_user(user.auth_user_id) if user.auth_user_id else None
+        if remote and (str(remote.get('email', '')).lower() != user.email.lower()
+                       or str(remote.get('id')) != str(user.auth_user_id)):
+            return _fail('Supabase identity does not match. Check the linked account.', 'management.users')
+    except SupabaseInviteError:
+        return _fail('Unable to verify Supabase account. Try again later.', 'management.users')
+    if reset and not remote:
+        return _fail('The active user has no matching Supabase identity. Contact an administrator.', 'management.users')
+
+    # Commit revoked state before any remote password mutation. Re-lock and verify
+    # the version to serialize provisioning against other account changes.
+    revoke(user)
+    action = 'PASSWORD_RESET' if reset else 'USER_ACTIVATION'
+    version = user.session_version
+    audit(user, actor_id, action + '_STARTED', method)
+    db.session.commit()
+    user = db.session.execute(select(AppUser).where(AppUser.id == target_id).with_for_update()).scalar_one()
+    if user.session_version != version or user.activation_status != 'INACTIVE':
+        return _fail('Account was changed by another administrator. Please retry.', 'management.users')
+    requested = now()
+    password = temporary_password() if method == TEMPORARY else None
+    new_identity = None
     try:
         if remote:
-            send_password_recovery(user.email)
+            # Rotate the previous password even for email recovery, invalidating its use.
+            admin_set_password(user.auth_user_id, password or temporary_password(), confirm_email=(method == TEMPORARY))
+            if method == EMAIL:
+                send_password_recovery(user.email)
         else:
-            result = invite_user_with_redirect(user.email)
-            new_id = UUID(str(result['id']))
-            user.auth_user_id = new_id
+            result = create_auth_user(user.email, password) if password else invite_user_with_redirect(user.email)
+            new_identity = UUID(str(result['id']))
+            user.auth_user_id = new_identity
     except (SupabaseInviteError, KeyError, ValueError, TypeError):
-        return _fail('Unable to send activation email. Check Supabase Auth logs and rate limits.', 'management.users')
-    user.is_active = False
-    user.activation_status = 'PENDING_ACTIVATION'
-    user.activation_requested_at = datetime.now(timezone.utc)
+        audit(user, actor_id, action + '_FAILED', method)
+        db.session.commit()
+        flash('Provisioning failed. Application access is disabled; use Activate account to retry. Check Supabase Auth logs.', 'danger')
+        return redirect(url_for('management.users'))
+    pending(user, method, requested)
+    audit(user, actor_id, action + '_REQUESTED', method)
     try:
         db.session.commit()
     except Exception:
         db.session.rollback()
-        current_app.logger.error('Activation email sent but local state update failed for user %s', user_id)
-        return _fail('Email may have been sent but account update failed. Contact an administrator.', 'management.users')
-    flash('Activation email requested. User stays inactive until password setup is complete.', 'success')
+        # Best effort fail-closed if the remote mutation landed but local commit failed.
+        try:
+            fresh = db.session.execute(select(AppUser).where(AppUser.id == target_id).with_for_update()).scalar_one()
+            if fresh.session_version == version and fresh.activation_status == 'INACTIVE':
+                if new_identity:
+                    fresh.auth_user_id = new_identity
+                audit(fresh, actor_id, action + '_FAILED', method)
+                db.session.commit()
+            else:
+                db.session.rollback()
+        except Exception:
+            db.session.rollback()
+            current_app.logger.error('Account provisioning requires manual reconciliation for user %s', target_id)
+        return _fail('Account provisioning could not be saved. Contact an administrator before retrying.', 'management.users')
+    if password:
+        return _show_temporary(user, password)
+    flash('Activation email requested. The account stays pending until password setup is completed.', 'success')
     return redirect(url_for('management.users'))
 
 

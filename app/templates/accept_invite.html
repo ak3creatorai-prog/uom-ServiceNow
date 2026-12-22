@@ -1,11 +1,11 @@
 {% extends 'base.html' %}{% block title %}Accept invitation · UoM ServiceNow{% endblock %}
 {% block content %}<div class="row justify-content-center mt-5"><div class="col-md-6 col-lg-5"><div class="card"><div class="card-body p-4">
-<h1 class="h4">Set your password</h1><p class="text-muted">Open the invitation link from your email. Use a password of at least 12 characters.</p>
+<h1 class="h4">Set your password</h1><p class="text-muted">Open the invitation or password-reset link from your email. Use at least 12 characters and no more than 72 UTF-8 bytes.</p>
 <div id="invite-error" class="alert alert-warning d-none" role="alert">This invitation link has no usable token. Reopen the link from your email or contact an administrator.</div>
 <form id="invite-form" method="post" action="{{ url_for('auth.accept_invite_submit') }}">
 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="access_token" id="access_token">
-<div class="mb-3"><label for="password" class="form-label">New password</label><input class="form-control" type="password" name="password" id="password" minlength="12" maxlength="128" autocomplete="new-password" required></div>
-<div class="mb-3"><label for="confirm_password" class="form-label">Confirm password</label><input class="form-control" type="password" id="confirm_password" minlength="12" maxlength="128" autocomplete="new-password" required></div>
+<div class="mb-3"><label for="password" class="form-label">New password</label><input class="form-control" type="password" name="password" id="password" minlength="12" maxlength="72" autocomplete="new-password" required></div>
+<div class="mb-3"><label for="confirm_password" class="form-label">Confirm password</label><input class="form-control" type="password" id="confirm_password" name="confirm_password" minlength="12" maxlength="72" autocomplete="new-password" required></div>
 <button id="submit-invite" class="btn btn-primary w-100" disabled>Set password</button></form></div></div></div></div>
 <script>
 (function () {

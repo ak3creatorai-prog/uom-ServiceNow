@@ -13,7 +13,7 @@ def _request(path, method, payload=None, bearer=None, admin=False):
     if not cfg['SUPABASE_URL'] or not key:
         raise SupabaseInviteError('Supabase API configuration is incomplete.')
     headers = {'apikey': key, 'Content-Type': 'application/json'}
-    if admin:
+    if admin and not key.startswith('sb_secret_'):
         headers['Authorization'] = 'Bearer ' + key
     elif bearer:
         headers['Authorization'] = 'Bearer ' + bearer
@@ -66,3 +66,17 @@ def get_auth_user(auth_id):
         if getattr(exc.__cause__, 'code', None) == 404:
             return None
         raise
+
+
+def create_auth_user(email, password):
+    """Admin creates confirmed email/password identity without sending mail."""
+    return _request('admin/users', 'POST', {
+        'email': email, 'password': password, 'email_confirm': True
+    }, admin=True)
+
+
+def admin_set_password(auth_id, password, confirm_email=False):
+    payload = {'password': password}
+    if confirm_email:
+        payload['email_confirm'] = True
+    return _request('admin/users/' + str(auth_id), 'PUT', payload, admin=True)
