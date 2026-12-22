@@ -1,0 +1,9 @@
+{% extends 'base.html' %}
+{% block title %}Approval permission history · UNow{% endblock %}
+{% block content %}
+<a class="btn btn-sm btn-outline-secondary mb-3" href="{{ url_for('management.users') }}"><i class="bi bi-arrow-left"></i> Users</a>
+<h1 class="h3">Approval permission history</h1><p>{{ user.display_name }}</p>
+<div class="card"><div class="table-responsive"><table class="table mb-0"><thead><tr><th>Permission</th><th>Action</th><th>By</th><th>Timestamp</th></tr></thead><tbody>
+{% for event, actor in rows %}<tr><td>{{ event.permission_code.replace('CHANGE_','').replace('_',' ')|title }}</td><td>{{ event.action|title }}</td><td>{{ actor }}</td><td>{{ event.created_at.isoformat() }}</td></tr>{% else %}<tr><td colspan="4" class="text-muted">No permission history.</td></tr>{% endfor %}
+</tbody></table></div></div>
+{% endblock %}

@@ -4,7 +4,7 @@ import re
 from flask import current_app
 from .supabase_invites import invite_user_with_redirect, delete_auth_user, send_password_recovery, get_auth_user, SupabaseInviteError, create_auth_user, admin_set_password
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for, make_response, session
-from sqlalchemy import func, select
+from sqlalchemy import func, select, or_
 from sqlalchemy.exc import IntegrityError
 from .auth import csrf_check, roles_required
 from .account_security import (TEMPORARY, EMAIL, METHODS, temporary_password,
@@ -12,6 +12,8 @@ from .account_security import (TEMPORARY, EMAIL, METHODS, temporary_password,
 from .extensions import db
 from .models.identity import AppUser, Team, UserTeam
 from .models.ticket import Ticket
+from .models.permissions import UserPermission
+from .services.permission_service import set_permissions
 
 admin_bp = Blueprint('management', __name__, url_prefix='/admin')
 
@@ -38,7 +40,10 @@ def users():
     by_user = {}
     for item in memberships:
         by_user.setdefault(item.user_id, set()).add(item.team_id)
-    return render_template('manage_users.html', users=records, teams=teams, by_user=by_user)
+    by_permission = {}
+    for item in db.session.scalars(select(UserPermission)):
+        by_permission.setdefault(item.user_id, set()).add(item.permission_code)
+    return render_template('manage_users.html', users=records, teams=teams, by_user=by_user, by_permission=by_permission)
 
 
 @admin_bp.post('/users/create')
@@ -154,13 +159,15 @@ def update_user(user_id):
     if user.role == 'ADMIN' and user.is_active and (role != 'ADMIN' or not active) and len(active_admins) <= 1:
         return _fail('The last active administrator cannot be removed or demoted.', 'management.users')
     if status_choice == '0':
-        assigned = db.session.execute(select(Ticket.id).where(Ticket.assignee_id == user.id, Ticket.status.notin_(['CLOSED', 'CANCELLED', 'COMPLETED'])).limit(1)).first()
+        assigned = db.session.execute(select(Ticket.id).where(Ticket.assignee_id == user.id, Ticket.status.notin_(['CLOSED', 'CANCELLED', 'COMPLETED']), or_(Ticket.ticket_type != 'CHANGE_REQUEST', Ticket.status.notin_(['ROLLED_BACK', 'REVIEW']))).limit(1)).first()
         if assigned:
             return _fail('Reassign active tickets before deactivating this user.', 'management.users')
     if user.activation_status == 'DELETED':
         return _fail('Deleted users cannot be edited.', 'management.users')
     if active and not user.is_active:
         return _fail('Use the activation options. Access remains disabled until password setup.', 'management.users')
+    if role == 'VIEWER':
+        set_permissions(user.id, [], g.current_user.id)
     user.role = role
     if status_choice == '0':
         revoke(user)

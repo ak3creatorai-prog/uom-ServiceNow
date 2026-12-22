@@ -1,0 +1,20 @@
+{% macro token(row) %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="expectedVersion" value="{{ row.version }}">{% endmacro %}
+{% macro select_field(label,key,values,selected='',required=false) %}
+<div class="col-md-6"><label class="form-label" for="{{ key }}">{{ label }}</label><select class="form-select" id="{{ key }}" name="{{ key }}" {{ 'required' if required }}><option value="">Select…</option>{% for v in values %}<option value="{{ v }}" {{ 'selected' if selected==v }}>{{ v.replace('_',' ')|title }}</option>{% endfor %}</select></div>
+{% endmacro %}
+{% macro catalog_field(label,key,items,selected='',required=false) %}
+<div class="col-md-6"><label class="form-label" for="{{ key }}">{{ label }}</label><select class="form-select" name="{{ key }}" id="{{ key }}" {{ 'required' if required }}><option value="">Select…</option>{% for item in items if item.isActive or item.id==selected %}<option value="{{ item.id }}" {{ 'selected' if selected==item.id }} {% if item.categoryId is defined %}data-category="{{ item.categoryId }}"{% endif %}>{{ item.name }}{% if not item.isActive %} (inactive){% endif %}</option>{% endfor %}</select></div>
+{% endmacro %}
+{% macro user_select(users,eligible,selected='') %}<select class="form-select" name="assigneeId" aria-label="Assigned user"><option value="">Unassigned</option>{% for u in users if u.id|string in eligible or u.id|string==selected %}<option value="{{ u.id }}" {{ 'selected' if u.id|string==selected }}>{{ u.display_name }}{% if u.id|string not in eligible %} (inactive){% endif %}</option>{% endfor %}</select>{% endmacro %}
+{% macro team_select(teams,selected='') %}<select class="form-select" name="owningTeamId" required aria-label="Owning team"><option value="">Select team</option>{% for team in teams if team.is_active or team.id|string==selected %}<option value="{{ team.id }}" {{ 'selected' if team.id|string==selected }}>{{ team.name }}{% if not team.is_active %} (inactive){% endif %}</option>{% endfor %}</select>{% endmacro %}
+{% macro core(row,catalogue,types,priorities) %}
+<div class="row g-3">
+<div class="col-12"><label for="title" class="form-label">Title</label><input class="form-control" id="title" name="title" maxlength="250" required value="{{ row.title or '' }}"></div>
+<div class="col-12"><label for="description" class="form-label">Description</label><textarea class="form-control" id="description" name="description" rows="4" maxlength="10000" required>{{ row.description or '' }}</textarea></div>
+{{ select_field('Change type','changeType',types,row.changeType,true) }}
+{{ select_field('Priority','priority',priorities,row.priority,true) }}
+{{ catalog_field('Category','categoryId',catalogue.categories,row.categoryId,true) }}
+{{ catalog_field('Subcategory (optional)','subcategoryId',catalogue.subcategories,row.subcategoryId) }}
+{{ catalog_field('Environment','environmentId',catalogue.environments,row.environmentId,true) }}
+</div>
+{% endmacro %}

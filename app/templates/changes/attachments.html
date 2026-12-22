@@ -1,0 +1,8 @@
+{% from 'changes/_forms.html' import token %}
+<section class="directory-panel p-4 mb-3" id="attachments"><h2 class="h5">Attachments &amp; evidence</h2>
+{% for a in attachments.rows %}<div class="border rounded p-2 mb-2"><a href="{{ url_for('changes.attachment_download',ticket_id=row.id,attachment_id=a.id) }}">{{ a.name }}</a><span class="badge text-bg-light">{{ a.kind|title }}</span><div class="small text-muted">{{ a.size }} bytes · {{ names.get(a.uploadedBy) }} · {{ a.uploadedAt }}</div>
+{% if a.removable %}<form action="{{ url_for('changes.attachment_remove',ticket_id=row.id,attachment_id=a.id) }}" method="post">{{ token(row) }}<button class="btn btn-sm btn-outline-danger mt-1">Remove</button></form>{% endif %}</div>{% else %}<p class="small text-muted">No attachments.</p>{% endfor %}
+{% if attachments.kind %}<form id="change-upload" data-begin="{{ url_for('changes_api.attachment_begin',ticket_id=row.id) }}" data-finalize="{{ url_for('changes_api.attachment_finalize',ticket_id=row.id) }}">{{ token(row) }}
+<label class="form-label" for="upload-file">{{ 'Add clarification evidence' if attachments.kind=='evidence' else 'Add attachment' }}</label>
+<input id="upload-file" name="attachment" class="form-control" type="file" accept=".jpg,.jpeg,.png,.pdf,.txt,.log,.docx,.xlsx" required>
+<p class="small text-muted mt-2">Maximum 10 MB per file and five {{ attachments.kind }} files. Files are kept in private storage.</p><button class="btn btn-primary" type="submit">Upload</button><div role="status" class="small mt-2" id="upload-status" aria-live="polite"></div></form>{% endif %}</section>

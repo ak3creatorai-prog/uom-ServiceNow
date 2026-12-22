@@ -1,0 +1,32 @@
+{% extends 'base.html' %}
+{% set title = {'categories':'Categories','environments':'Environments','services':'Affected Services'}[section] %}
+{% block title %}{{ title }} · UNow{% endblock %}
+{% macro form(kind, row=None, parent=None, parent_active=True) %}
+<form method="post" action="{{ url_for('change_configuration.save_form',section=kind) }}" class="row g-2 align-items-end">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+{% if row %}<input type="hidden" name="id" value="{{ row.id }}">{% endif %}
+{% if parent %}<input type="hidden" name="category_id" value="{{ parent }}">{% endif %}
+<div class="col-md"><label class="form-label">Name</label><input class="form-control" name="name" required maxlength="150" value="{{ row.name if row else '' }}" {% if not row and not parent_active %}disabled{% endif %}></div>
+{% if kind in ['services','environments'] %}<div class="col-md"><label class="form-label">Description</label><input class="form-control" name="description" maxlength="10000" value="{{ row.description or '' if row else '' }}"></div>{% endif %}
+<div class="col-md-auto"><label class="form-label">Status</label><select class="form-select" name="is_active" {% if not row and not parent_active %}disabled{% endif %}><option value="1" {% if not row or row.isActive %}selected{% endif %}>Active</option><option value="0" {% if row and not row.isActive %}selected{% endif %}>Inactive</option></select></div>
+<div class="col-md-auto"><button type="submit" class="btn {{ 'btn-outline-secondary' if row else 'btn-primary' }}" {% if not row and not parent_active %}disabled{% endif %}>{{ 'Save' if row else 'Add' }}</button></div>
+</form>
+{% endmacro %}
+{% block content %}
+<a class="btn btn-sm btn-outline-secondary mb-3" href="{{ url_for('change_configuration.index') }}"><i class="bi bi-arrow-left"></i> Change Configuration</a>
+<div class="directory-heading"><div><h1>{{ title }}</h1></div></div>
+<div class="card mb-3"><div class="card-body"><h2 class="h5">Add {{ {'categories':'category','environments':'environment','services':'service'}[section] }}</h2>{{ form(section) }}</div></div>
+{% for row in catalogue[section] %}
+<div class="card mb-3"><div class="card-body"><div class="d-flex justify-content-between align-items-center mb-2"><h2 class="h5 mb-0">{{ row.name }}</h2><span class="directory-status {{ 'is-active' if row.isActive else 'is-inactive' }}">{{ 'Active' if row.isActive else 'Inactive' }}</span></div>
+{{ form(section,row) }}
+{% if section == 'categories' %}
+<details class="mt-3"><summary class="fw-semibold">Subcategories</summary>
+{% for sub in catalogue.subcategories if sub.categoryId == row.id %}
+<div class="border-top py-2">{{ form('subcategories',sub,row.id,row.isActive) }}</div>
+{% else %}<p class="small text-muted mt-2">No subcategories.</p>{% endfor %}
+{% if row.isActive %}<div class="border-top pt-2">{{ form('subcategories',None,row.id) }}</div>{% else %}<p class="small text-muted">Activate the category before adding subcategories.</p>{% endif %}
+</details>
+{% endif %}
+</div></div>
+{% else %}<div class="card"><div class="card-body text-muted">No records configured.</div></div>{% endfor %}
+{% endblock %}

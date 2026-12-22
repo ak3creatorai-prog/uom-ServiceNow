@@ -54,7 +54,7 @@ def _filters():
     start, end = _date(params['date_from']), _date(params['date_to'])
     if start and end and start > end:
         abort(400, 'Start date cannot be later than end date.')
-    query = select(Ticket).where(_visibility())
+    query = select(Ticket).where(_visibility(), Ticket.ticket_type.in_(('INCIDENT','SERVICE_REQUEST')))
     if params['ticket_type']:
         query = query.where(Ticket.ticket_type == params['ticket_type'])
     if params['status']:

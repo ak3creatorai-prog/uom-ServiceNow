@@ -1,0 +1,60 @@
+// Optional local PostgreSQL-engine SQL test via PGlite (no sockets or live database).
+// Run with @electric-sql/pglite installed in the test directory and pass three offline SQL files.
+import { PGlite } from '@electric-sql/pglite';
+import { readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+const [base, upgrade, downgrade] = process.argv.slice(2).map(f => readFileSync(f,'utf8'));
+const pg = new PGlite();
+const exec = s => pg.exec(s);
+const one = async s => (await pg.query(s)).rows[0];
+const tableCount = async () => Number((await one("SELECT count(*) n FROM information_schema.tables WHERE table_schema='ims' AND table_type='BASE TABLE'")).n);
+const user='00000000-0000-0000-0000-000000000001', team='00000000-0000-0000-0000-000000000002';
+const ic='00000000-0000-0000-0000-000000000003', sc='00000000-0000-0000-0000-000000000004';
+const cc='00000000-0000-0000-0000-000000000005', env='00000000-0000-0000-0000-000000000006';
+const inc='00000000-0000-0000-0000-000000000007', sr='00000000-0000-0000-0000-000000000008', chg='00000000-0000-0000-0000-000000000009';
+const ticket=(id,number,type,priority,cat,status='NEW') => `INSERT INTO ims.tickets (id,ticket_number,ticket_type,title,description,status,priority_code,category_id,owning_team_id,created_by,created_at,updated_at,version) VALUES ('${id}','${number}','${type}','Test','Test','${status}','${priority}','${cat}','${team}','${user}',now(),now(),1)`;
+try {
+  await exec("CREATE ROLE anon; CREATE ROLE authenticated;");
+  await exec(base);
+  assert.equal(await tableCount(),23);
+  await exec(`INSERT INTO ims.app_users (id,username,email,display_name,role,is_active,activation_status,created_at,updated_at) VALUES ('${user}','test','test@example.test','Test','ADMIN',true,'ACTIVE',now(),now());
+    INSERT INTO ims.teams (id,name,is_active,created_at) VALUES ('${team}','Team',true,now());
+    INSERT INTO ims.ticket_categories (id,ticket_type,name,is_active) VALUES ('${ic}','INCIDENT','Incident',true), ('${sc}','SERVICE_REQUEST','Service request',true);
+    INSERT INTO ims.ticket_number_counters VALUES ('INCIDENT',37), ('SERVICE_REQUEST',9);
+    ${ticket(inc,'INC-000037','INCIDENT','P3',ic)};
+    ${ticket(sr,'SR-000009','SERVICE_REQUEST','LOW',sc)};`);
+  await exec(upgrade);
+  assert.equal(await tableCount(),29);
+  assert.equal((await one('SELECT version_num FROM alembic_version')).version_num,'0004_change_request_foundation');
+  assert.equal(Number((await one('SELECT count(*) n FROM ims.tickets')).n),2);
+  assert.equal((await one("SELECT last_number FROM ims.ticket_number_counters WHERE ticket_type='INCIDENT'")).last_number,37);
+  assert.equal((await one("SELECT last_number FROM ims.ticket_number_counters WHERE ticket_type='SERVICE_REQUEST'")).last_number,9);
+  assert.equal((await one("SELECT last_number FROM ims.ticket_number_counters WHERE ticket_type='CHANGE_REQUEST'")).last_number,0);
+  assert.equal((await one("SELECT has_table_privilege('anon','ims.change_details','SELECT') a, has_table_privilege('authenticated','ims.user_permissions','INSERT') b")).a,false);
+  assert.equal((await one("SELECT has_table_privilege('authenticated','ims.user_permissions','INSERT') a")).a,false);
+  console.log('PASS PostgreSQL-engine upgrade, legacy rows/counters and data privileges');
+  await exec(downgrade);
+  assert.equal(await tableCount(),23);
+  assert.equal((await one('SELECT version_num FROM alembic_version')).version_num,'0003_dual_user_activation');
+  await exec(upgrade);
+  assert.equal(await tableCount(),29);
+  console.log('PASS empty downgrade and re-upgrade');
+  await exec(`INSERT INTO ims.ticket_categories (id,ticket_type,name,is_active) VALUES ('${cc}','CHANGE_REQUEST','Change',true);
+    INSERT INTO ims.change_environments (id,name,is_active,created_by,updated_by,created_at,updated_at) VALUES ('${env}','Production',true,'${user}','${user}',now(),now());
+    ${ticket(chg,'CHG-000001','CHANGE_REQUEST','MEDIUM',cc,'ON_HOLD')};
+    INSERT INTO ims.change_details (ticket_id,ticket_type,change_type,environment_id,created_at,updated_at) VALUES ('${chg}','CHANGE_REQUEST','NORMAL','${env}',now(),now());`);
+  await assert.rejects(exec(`UPDATE ims.tickets SET status='REVIEW' WHERE id='${inc}'`));
+  await assert.rejects(exec(`UPDATE ims.tickets SET status='COMPLETED' WHERE id='${sr}'`));
+  await assert.rejects(exec(`UPDATE ims.tickets SET category_id='${ic}' WHERE id='${chg}'`));
+  await assert.rejects(exec(`UPDATE ims.change_details SET expected_downtime_minutes=-1 WHERE ticket_id='${chg}'`));
+  await assert.rejects(exec(`UPDATE ims.change_details SET ticket_id='${inc}' WHERE ticket_id='${chg}'`));
+  await exec(`UPDATE ims.tickets SET status='REVIEW',assignee_id='${user}' WHERE id='${chg}'`);
+  console.log('PASS actual PostgreSQL Change and legacy business constraints');
+  await assert.rejects(exec(downgrade),/Change Request data exists/);
+  await exec('ROLLBACK');
+  assert.equal(await tableCount(),29);
+  assert.equal((await one("SELECT count(*) n FROM ims.change_details")).n,1);
+  console.log('PASS downgrade blocked with populated Change data');
+} finally {
+  await pg.close();
+}

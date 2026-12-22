@@ -1,7 +1,7 @@
 {% extends 'base.html' %}
 {% block title %}Reports · UoM ServiceNow{% endblock %}
 {% block content %}
-<div class="page-heading"><div><div class="eyebrow">SERVICE DESK / REPORTS</div><h1>Ticket Reports</h1><p>Search and export the incidents and service requests you can access.</p></div><span class="status-pill"><i class="bi bi-shield-check"></i> Permission-scoped</span></div>
+<div class="page-heading"><div><div class="eyebrow">SERVICE DESK / REPORTS</div><h1>Ticket Reports</h1><p>Search and export the incidents and service requests you can access.</p></div><a class="btn btn-outline-primary" href="{{ url_for('change_reports.index') }}"><i class="bi bi-bar-chart"></i> Change reports</a></div>
 <div class="directory-panel p-4 mb-4"><h2 class="h5 mb-3">Report filters</h2>
 <form method="get" action="{{ url_for('reports.index') }}" id="reportFilters"><div class="row g-3">
 <div class="col-md-6 col-xl-4"><label for="q" class="form-label">Ticket number or title</label><input id="q" name="q" class="form-control" maxlength="100" value="{{ filters.q }}" placeholder="Search tickets"></div>

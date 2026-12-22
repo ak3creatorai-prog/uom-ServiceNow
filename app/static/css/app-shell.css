@@ -87,3 +87,6 @@
 .guest-brand{background:var(--unow-header);border-bottom-color:#344B3A}
 @media(max-width:900px){.topbar{gap:14px}.topbar .top-actions{gap:12px}.topbar .profile-label{max-width:115px}}
 @media(max-width:680px){.topbar{gap:10px}.topbar .brand{max-width:calc(100% - 100px)}.topbar .top-actions{gap:0;margin-left:auto}.topbar .profile-label{display:none!important}.topbar .profile-button{gap:4px}}
+
+/* CR Phase 6A: scroll long navigation on smaller screens. */
+.side-rail{overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:#65745A transparent}.rail-links,.rail-bottom{flex-shrink:0}.rail-link{text-align:center;overflow-wrap:anywhere}.dash-metric .metric-icon{flex-shrink:0}.dash-metric:has(.stretched-link):hover{border-color:#A6A078;box-shadow:0 5px 18px #17251f18}.dash-metric:focus-within{outline:2px solid #65745A;outline-offset:2px}

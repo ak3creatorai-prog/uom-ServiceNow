@@ -1,0 +1,10 @@
+{% extends 'base.html' %}
+{% block title %}My Approvals · UNow{% endblock %}
+{% block content %}
+<div class="page-heading"><div><h1>My Approvals</h1><p>Changes awaiting your Technical or Business decision.</p></div><a href="{{ url_for('changes.index') }}" class="btn btn-outline-secondary">All changes</a></div>
+<div class="directory-panel"><div class="table-responsive"><table class="table directory-table align-middle mb-0"><thead><tr><th>Change</th><th>Type</th><th>Priority</th><th>Stage</th><th>Submitted (UK)</th><th></th></tr></thead><tbody>
+{% for row in rows %}<tr><td><a class="incident-number" href="{{ url_for('changes.detail',ticket_id=row.id) }}">{{ row.ticketNumber }}</a><div>{{ row.title }}</div></td><td>{{ row.changeType|title }}</td><td>{{ row.priority|title }}</td><td>{{ row.stage|title }}</td><td>{{ row.submittedAt }}</td><td><a href="{{ url_for('changes.detail',ticket_id=row.id) }}" class="btn btn-outline-primary btn-sm">Review details</a></td></tr>{% else %}<tr><td colspan="6" class="text-center text-muted py-4">No changes currently awaiting your approval.</td></tr>{% endfor %}
+</tbody></table></div></div>
+{% endblock %}
+
+{% block extra_scripts %}{% include 'dashboard_refresh.html' %}{% endblock %}

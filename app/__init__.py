@@ -33,6 +33,15 @@ def create_app(config_object=None):
     app.register_blueprint(reports_bp)
     from .sla_analytics import sla_analytics_bp
     app.register_blueprint(sla_analytics_bp)
+    from .change_configuration import config_bp, api_bp
+    app.register_blueprint(config_bp)
+    app.register_blueprint(api_bp)
+    from .changes import change_bp, api_bp as changes_api_bp
+    app.register_blueprint(change_bp)
+    app.register_blueprint(changes_api_bp)
+    from .change_reports import bp as change_reports_bp, api as change_reports_api
+    app.register_blueprint(change_reports_bp)
+    app.register_blueprint(change_reports_api)
     from .sla_commands import sla_backfill
     app.cli.add_command(sla_backfill)
     app.jinja_env.globals['csrf_token'] = csrf_token
@@ -40,7 +49,7 @@ def create_app(config_object=None):
     @app.after_request
     def security_headers(response):
         response.headers['X-Content-Type-Options'] = 'nosniff'
-        response.headers['Referrer-Policy'] = 'strict-origin-when-cross-origin'
+        response.headers.setdefault('Referrer-Policy', 'strict-origin-when-cross-origin')
         response.headers['X-Frame-Options'] = 'DENY'
         response.headers['Content-Security-Policy'] = (
             "frame-ancestors 'none'; object-src 'none'; base-uri 'self'"

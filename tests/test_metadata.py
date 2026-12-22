@@ -6,7 +6,7 @@ from app.config import TestConfig
 def test_metadata_contains_expected_tables():
     app = create_app(TestConfig)
     with app.app_context():
-        assert len(db.metadata.tables) == 23
+        assert len(db.metadata.tables) == 38
         assert all(t.schema == "ims" for t in db.metadata.tables.values())
         ticket = db.metadata.tables["ims.tickets"]
         assert "ticket_number" in ticket.c

@@ -1,0 +1,9 @@
+{% extends 'base.html' %}
+{% block title %}My Reviews · UNow{% endblock %}
+{% block content %}
+<div class="page-heading"><div><h1>My Reviews</h1><p>Changes awaiting post-implementation review that you are independently eligible to review.</p></div><a class="btn btn-outline-secondary" href="{{ url_for('changes.dashboard') }}">Change workspace</a></div>
+<div class="directory-panel"><div class="directory-panel-top"><h2>{{ rows|length }} awaiting review</h2></div><div class="table-responsive"><table class="table directory-table align-middle mb-0"><thead><tr><th>Change</th><th>Type</th><th>Priority</th><th>Outcome</th><th>Completed (UK)</th><th>Clarifications</th><th></th></tr></thead><tbody>
+{% for row in rows %}<tr><td><a class="incident-number" href="{{ url_for('changes.detail',ticket_id=row.id) }}">{{ row.ticketNumber }}</a><div>{{ row.title }}</div></td><td>{{ row.changeType|title }}</td><td>{{ row.priority|title }}</td><td>{{ row.outcome.replace('_',' ')|title }}</td><td>{{ row.completedAt }}</td><td>{{ row.unresolved }} unresolved{% if row.awaitingResponse %} · {{ row.awaitingResponse }} awaiting response{% endif %}</td><td><a class="btn btn-outline-primary btn-sm" href="{{ url_for('changes.detail',ticket_id=row.id) }}">Review details</a></td></tr>{% else %}<tr><td colspan="7" class="text-center text-muted py-4">No changes are currently awaiting your review.</td></tr>{% endfor %}
+</tbody></table></div></div>
+{% endblock %}
+{% block extra_scripts %}{% include 'dashboard_refresh.html' %}{% endblock %}

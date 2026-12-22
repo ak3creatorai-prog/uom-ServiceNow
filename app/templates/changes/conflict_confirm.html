@@ -1,0 +1,12 @@
+{% extends 'base.html' %}
+{% block title %}Review scheduling conflicts · UNow{% endblock %}
+{% block content %}
+<div class="page-heading"><div><h1>Review scheduling conflicts</h1><p>The requested update has not been saved. Review scheduling conflicts and any incomplete prerequisites before continuing.</p></div></div>
+<div class="directory-panel p-4">
+<div class="alert alert-warning">These conflicts are warnings. You may proceed after acknowledging them, or return to the Change to revise your plan.</div>
+{% for c in conflicts %}<article class="border rounded p-3 mb-3"><a href="{{ url_for('changes.detail',ticket_id=c.ticketId) }}" target="_blank" rel="noopener">{{ c.ticketNumber }} · {{ c.title }}</a><div>{% if c.start %}{{ c.start }} → {{ c.end }}{% endif %}</div><div class="small text-muted">{{ c.status.replace('_',' ')|title }} · {{ c.reasons|join(', ') }}</div></article>{% endfor %}
+<form method="post" action="{{ url_for('changes.mutate',ticket_id=ticket_id,operation=operation) }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="conflictToken" value="{{ conflict_token }}">
+{% for key,value in fields %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
+<button class="btn btn-primary">Acknowledge conflicts and continue</button> <a class="btn btn-outline-secondary" href="{{ url_for('changes.detail',ticket_id=ticket_id) }}">Cancel update</a>
+</form></div>{% endblock %}

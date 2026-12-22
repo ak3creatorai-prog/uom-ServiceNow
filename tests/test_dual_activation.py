@@ -12,6 +12,7 @@ from app import create_app
 from app.config import TestConfig
 from app.extensions import db
 from app.models.identity import AppUser, Team, UserTeam, UserSecurityAudit
+from app.models.permissions import UserPermission, UserPermissionHistory
 from app.account_security import now
 from app.auth import login_required
 from app import auth, admin_management as admin
@@ -59,10 +60,10 @@ def ctx(monkeypatch):
     with app.app_context():
         with db.engine.begin() as conn:
             conn.execute(text("ATTACH DATABASE ':memory:' AS ims"))
-            for table in (AppUser.__table__, Team.__table__, UserTeam.__table__, UserSecurityAudit.__table__):
+            for table in (AppUser.__table__, Team.__table__, UserTeam.__table__, UserSecurityAudit.__table__, UserPermission.__table__, UserPermissionHistory.__table__):
                 table.create(conn)
             # Only columns needed by existing deactivation guard.
-            conn.execute(text('CREATE TABLE ims.tickets (id TEXT PRIMARY KEY, assignee_id TEXT, status TEXT)'))
+            conn.execute(text("CREATE TABLE ims.tickets (id TEXT PRIMARY KEY, assignee_id TEXT, status TEXT, ticket_type TEXT DEFAULT 'INCIDENT')"))
         r = create('admin@example.test', 'AdminPass12345!')
         owner = AppUser(username='admin', email='admin@example.test', display_name='Admin',
                         role='ADMIN', auth_user_id=__import__('uuid').UUID(r['id']))

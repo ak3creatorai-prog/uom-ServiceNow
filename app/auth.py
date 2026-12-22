@@ -94,7 +94,13 @@ def load_session_user():
         session.clear()
         return
     g.current_user = user
-    session['last_seen'] = now
+    # Read-only background dashboard refresh must not keep an idle session alive.
+    passive = (request.method == 'GET'
+        and request.endpoint in ('main.dashboard','changes.dashboard','changes.my_approvals',
+                                 'changes.my_reviews','changes.my_clarifications')
+        and request.headers.get('X-UNow-Background-Refresh') == '1')
+    if not passive:
+        session['last_seen'] = now
 
 @auth_bp.get('/login')
 def login():

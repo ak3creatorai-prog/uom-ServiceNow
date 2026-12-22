@@ -1,0 +1,11 @@
+{% extends 'base.html' %}{% from 'changes/_forms.html' import token,core,user_select,team_select %}
+{% block title %}New Change · UNow{% endblock %}
+{% block content %}
+<div class="page-heading"><div><h1>Create Change Request</h1><p>Capture the initial details. Assessment and planning follow creation.</p></div><a class="btn btn-outline-secondary" href="{{ url_for('changes.index') }}">Back to changes</a></div>
+<form method="post" class="directory-panel p-4">{{ token(row) }}<input type="hidden" name="creationKey" value="{{ key }}">
+{{ core(row,catalogue,types,priorities) }}
+<div class="row g-3 mt-1"><div class="col-md-6"><label class="form-label">Owning team</label>{{ team_select(teams,row.owningTeamId) }}</div><div class="col-md-6"><label class="form-label">Assignee (optional)</label>{{ user_select(users,eligible,row.assigneeId) }}</div></div>
+{% if not catalogue.categories|selectattr('isActive')|list or not catalogue.environments|selectattr('isActive')|list %}<div class="alert alert-warning mt-3">An administrator must configure an active Change category and environment before creation.</div>{% endif %}
+<button class="btn btn-primary mt-4" type="submit">Create change</button></form>
+{% endblock %}
+{% block extra_scripts %}<script src="{{ url_for('static',filename='js/change-draft.js') }}"></script>{% endblock %}

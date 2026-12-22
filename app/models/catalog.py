@@ -5,7 +5,7 @@ from .base import SCHEMA, uid
 
 class TicketCategory(db.Model):
     __tablename__ = "ticket_categories"
-    __table_args__ = (CheckConstraint("ticket_type IN ('INCIDENT','SERVICE_REQUEST')", name="ck_category_type"),
+    __table_args__ = (CheckConstraint("ticket_type IN ('INCIDENT','SERVICE_REQUEST','CHANGE_REQUEST')", name="ck_category_type"),
         UniqueConstraint("ticket_type", "id", name="uq_category_type_id"),
         Index("uq_category_name_ci", "ticket_type", func.lower(db.column('name')), unique=True),
         {"schema": SCHEMA})
@@ -26,7 +26,7 @@ class TicketSubcategory(db.Model):
 
 class TicketNumberCounter(db.Model):
     __tablename__ = "ticket_number_counters"
-    __table_args__ = (CheckConstraint("ticket_type IN ('INCIDENT','SERVICE_REQUEST')", name="ck_counter_type"),
+    __table_args__ = (CheckConstraint("ticket_type IN ('INCIDENT','SERVICE_REQUEST','CHANGE_REQUEST')", name="ck_counter_type"),
         CheckConstraint("last_number >= 0", name="ck_counter_nonnegative"), {"schema": SCHEMA})
     ticket_type = db.Column(db.String(20), primary_key=True)
     last_number = db.Column(db.Integer, nullable=False, default=0)

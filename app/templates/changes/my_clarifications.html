@@ -1,0 +1,11 @@
+{% extends 'base.html' %}
+{% block title %}My Clarifications · UNow{% endblock %}
+{% block content %}
+<div class="page-heading"><div><h1>My Clarifications</h1><p>Review questions on changes where you are a recorded implementer.</p></div><a class="btn btn-outline-secondary" href="{{ url_for('changes.dashboard') }}">Change workspace</a></div>
+{% for title, rows in [('Awaiting response',pending),('Responded / resolved history',history)] %}
+<section class="directory-panel mb-3"><div class="directory-panel-top"><h2>{{ title }} ({{ rows|length }})</h2></div><div class="table-responsive"><table class="table directory-table align-middle mb-0"><thead><tr><th>Change</th><th>Question</th><th>Status</th><th>Requested (UK)</th>{% if not loop.first %}<th>Response</th><th>Responded (UK)</th>{% endif %}<th></th></tr></thead><tbody>
+{% set historical=not loop.first %}{% for row in rows %}<tr><td><a class="incident-number" href="{{ url_for('changes.detail',ticket_id=row.id) }}">{{ row.ticketNumber }}</a><div>{{ row.title }}</div></td><td style="white-space:pre-wrap;overflow-wrap:anywhere;min-width:12rem">{{ row.question }}</td><td>{{ row.state.replace('_',' ')|title }}</td><td>{{ row.requestedAt }}</td>{% if historical %}<td style="white-space:pre-wrap;overflow-wrap:anywhere">{{ row.response or '—' }}</td><td>{{ row.respondedAt or '—' }}</td>{% endif %}<td><a class="btn btn-outline-primary btn-sm" href="{{ url_for('changes.detail',ticket_id=row.id) }}">{{ 'View details' if historical else 'Respond in details' }}</a></td></tr>{% else %}<tr><td colspan="{{ 7 if historical else 5 }}" class="text-center text-muted py-4">No clarification requests in this section.</td></tr>{% endfor %}
+</tbody></table></div></section>
+{% endfor %}
+{% endblock %}
+{% block extra_scripts %}{% include 'dashboard_refresh.html' %}{% endblock %}
