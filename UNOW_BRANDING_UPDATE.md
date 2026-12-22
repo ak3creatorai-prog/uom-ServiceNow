@@ -1,0 +1,1 @@
+Restores the original login left-panel story, headline, decorative orb and feature labels; replaces its previous logo with the approved full UNow ServiceNow image. Authenticated header and guest header now display only the full image, without duplicate text. Login fields, backend and database unchanged.
