@@ -5,6 +5,7 @@ from sqlalchemy import select, or_, text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from .auth import login_required, csrf_check
 from .extensions import db
+from .ticket_numbers import format_ticket_number
 from .models.base import utcnow
 from .models.identity import AppUser, Team, UserTeam
 from .models.catalog import TicketCategory, TicketSubcategory, TicketNumberCounter
@@ -90,7 +91,7 @@ def create():
     try:
         db.session.execute(text("INSERT INTO ims.ticket_number_counters(ticket_type,last_number) VALUES ('SERVICE_REQUEST',1) ON CONFLICT(ticket_type) DO UPDATE SET last_number=ims.ticket_number_counters.last_number+1"))
         number = db.session.execute(select(TicketNumberCounter.last_number).where(TicketNumberCounter.ticket_type == "SERVICE_REQUEST")).scalar_one()
-        ticket = Ticket(ticket_number=f"SR-{number:06d}", ticket_type="SERVICE_REQUEST", title=title, description=description,
+        ticket = Ticket(ticket_number=format_ticket_number("SERVICE_REQUEST", number), ticket_type="SERVICE_REQUEST", title=title, description=description,
                         status="ASSIGNED" if assignee_id else "NEW", priority_code=priority, category_id=category_id,
                         subcategory_id=sub_id, environment=environment or None, owning_team_id=team_id, assignee_id=assignee_id, created_by=g.current_user.id)
         db.session.add(ticket); db.session.flush()

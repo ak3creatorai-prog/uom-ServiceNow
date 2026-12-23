@@ -50,15 +50,15 @@ def test_full_draft(draft):
     resp=create(ctx,data)
     assert resp.status_code==201,resp.json
     record=resp.json['data']; path='/api/v1/changes/'+record['id']
-    assert record['ticketNumber']=='CHG-000001' and record['status']=='NEW' and record['priority']=='MEDIUM'
+    assert record['ticketNumber']=='CHG000001' and record['status']=='NEW' and record['priority']=='MEDIUM'
     assert create(ctx,data).status_code==200
     assert create(ctx,dict(data,title='Different')).status_code==409
     assert create(ctx,data,'viewer-key','VIEWER').status_code==403
     assert v.get(path).status_code==200
     assert v.get('/changes/').status_code==200
-    assert b'CHG-000001' not in v.get('/').data
-    assert b'CHG-000001' in v.get('/?scope=all').data
-    assert b'CHG-000001' not in v.get('/reports/').data
+    assert b'CHG000001' not in v.get('/').data
+    assert b'CHG000001' in v.get('/?scope=all').data
+    assert b'CHG000001' not in v.get('/reports/').data
     assert c.get('/changes/new').status_code==200
     assert c.get('/changes/'+record['id']).status_code==200
     assert write(c,'PATCH',path+'/assessment',{'expectedVersion':1}).status_code==409
@@ -133,7 +133,7 @@ def test_html_form_and_csrf(draft):
     data.update(priority='MEDIUM',changeType='NORMAL',subcategoryId='',assigneeId='',csrf_token='test-csrf',creationKey='html-key')
     r=c.post('/changes/new',data=data)
     assert r.status_code==302 and '/changes/' in r.location
-    assert b'CHG-000001' in c.get(r.location).data
+    assert b'CHG000001' in c.get(r.location).data
     assert c.post(r.location+'/actions',data=dict(expectedVersion=1,action='START_ASSESSMENT',csrf_token='test-csrf')).status_code==302
     assert b'Save assessment draft' in c.get(r.location).data
     assert c.post(r.location+'/assessment',data=dict(expectedVersion=2,technicalRisk='MEDIUM',businessImpact='HIGH',expectedDowntimeMinutes='0',csrf_token='test-csrf')).status_code==302

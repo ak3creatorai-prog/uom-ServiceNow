@@ -6,6 +6,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 from sqlalchemy import select, update, func
 from ..extensions import db
+from ..ticket_numbers import format_ticket_number
 from ..account_security import active_eligible, utc
 from ..models import (Ticket, TicketCategory, TicketSubcategory, TicketNumberCounter, AppUser, Team,
                       ChangeDetail, ChangeEnvironment, ChangeService, ChangeAffectedService,
@@ -224,7 +225,7 @@ def create(data,actor,key):
                              .values(last_number=TicketNumberCounter.last_number+1).returning(TicketNumberCounter.last_number))
     if number is None:
         raise ChangeError('CHG counter missing. Apply database migration.',409)
-    t=Ticket(ticket_number=f'CHG-{number:06d}',ticket_type='CHANGE_REQUEST',status='NEW',created_by=actor.id,
+    t=Ticket(ticket_number=format_ticket_number('CHANGE_REQUEST', number),ticket_type='CHANGE_REQUEST',status='NEW',created_by=actor.id,
              owning_team_id=team.id,assignee_id=person.id if person else None)
     d=ChangeDetail()
     apply_core(t,d,vals)

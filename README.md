@@ -1,15 +1,15 @@
 # UoM ServiceNow
 
-Flask service-desk application for **Incident Management**, **Service Requests** and **Change Management**, using SQLAlchemy, Supabase PostgreSQL/Auth, private Supabase Storage, and server-rendered Bootstrap/Jinja UI. This README describes the current UNow project, including dual user provisioning and Change Request Phase 6B reporting and analytics.
+Flask service-desk application for **Incident Management**, **Service Requests** and **Change Management**, using SQLAlchemy, Supabase PostgreSQL/Auth, private Supabase Storage, and server-rendered Bootstrap/Jinja UI. This README describes the current UNow project, including dual user provisioning and Change Request Phase 6B reporting and analytics, and the updated ticket numbering format.
 
 > **Release status:** The application includes initial production hardening, but **must not be treated as production-approved** until the security, recovery, staging and operational checks below pass.
 
 ## 1. Features
 
 - **Authentication and administration:** Supabase Auth login, generated temporary passwords or email invitations, mandatory password setup, security audit history; Admin/Agent/Viewer roles; user and team management; multiple team memberships; 30-minute inactivity timeout.
-- **Incidents:** `INC-000001` numbering, categories/subcategories, priority P1–P4, assignment and team transfers, controlled lifecycle, resolution/review/reopen/cancel actions, comments newest first, automatically generated assignment/status activity, audit history, private attachments.
-- **Service Requests:** `SR-000001` numbering, separate categories, High/Medium/Low priorities, assignment, comments/activity, completion with summary, Admin cancellation. Completed/Cancelled requests are terminal; **no SLA applies**.
-- **Change Request foundation (CR-Phase 1):** common ticket extensions, configurable Change categories, environments, affected services and separate Technical/Business Approver permissions. Phase 2 provides creation, listing, details, draft assessment and risk calculation; Phase 3 adds sequential Technical and Business approvals; Phase 4 adds scheduling and calendar. Phase 5 provides execution, rollback, independent Post Implementation Review, closure, related ticket links and signed private attachments.
+- **Incidents:** `INC000001` numbering, categories/subcategories, priority P1–P4, assignment and team transfers, controlled lifecycle, resolution/review/reopen/cancel actions, comments newest first, automatically generated assignment/status activity, audit history, private attachments.
+- **Service Requests:** `SR000001` numbering, separate categories, High/Medium/Low priorities, assignment, comments/activity, completion with summary, Admin cancellation. Completed/Cancelled requests are terminal; **no SLA applies**.
+- **Change Request foundation (CR-Phase 1):** `CHG000001` numbering, common ticket extensions, configurable Change categories, environments, affected services and separate Technical/Business Approver permissions. Phase 2 provides creation, listing, details, draft assessment and risk calculation; Phase 3 adds sequential Technical and Business approvals; Phase 4 adds scheduling and calendar. Phase 5 provides execution, rollback, independent Post Implementation Review, closure, related ticket links and signed private attachments.
 - **Incident SLAs:** response and resolution business-time targets, pauses, warning/breach indicators, reopening cycles, dashboard and analytics.
 - **Dashboard and reports:** permission-scoped KPIs, ticket filters, recent tickets, CSV/XLSX exports, and incident SLA compliance analytics.
 - **UI:** forest-green/ivory palette, dedicated Incident/Request detail pages, separate comment composer, latest-first comment cards and system activity cards. Incident SLA cards appear below Workflow Actions in full-width rows.
@@ -18,7 +18,7 @@ Flask service-desk application for **Incident Management**, **Service Requests**
 
 - Python 3.11+ and a virtual environment.
 - Supabase PostgreSQL database and Auth project.
-- Existing `ims` schema with Alembic migrations applied. The latest revision is `0008_change_execution` (38 application tables).
+- Existing `ims` schema with Alembic migrations applied. The latest revision is `0009_ticket_number_format` (38 application tables).
 - A **private** Supabase Storage bucket for incident attachments.
 - A valid Admin account in both Supabase Auth and `ims.app_users` (linked by Auth user ID).
 
@@ -139,7 +139,7 @@ Phase 7 introduces a 12 MiB request cap, stricter CSRF validation, security head
 
 ## 10. Database and upgrade notes
 
-The project includes `migrations/` with revisions `0001_initial`, `0002_activation_status`, `0003_dual_user_activation`, `0004_change_request_foundation`, `0005_change_assessment`, `0006_change_approvals`, `0007_change_scheduling` and `0008_change_execution`. Back up your code, `.env`, database and private Storage before deploying changes. Use `python -m flask --app wsgi:app db current` to inspect the applied revision; only run `db upgrade` after reviewing migration scripts and the target environment. See the CR-Phase 6B update steps below.
+The project includes `migrations/` with revisions `0001_initial`, `0002_activation_status`, `0003_dual_user_activation`, `0004_change_request_foundation`, `0005_change_assessment`, `0006_change_approvals`, `0007_change_scheduling`, `0008_change_execution` and `0009_ticket_number_format`. Back up your code, `.env`, database and private Storage before deploying changes. Use `python -m flask --app wsgi:app db current` to inspect the applied revision; only run `db upgrade` after reviewing migration scripts and the target environment. See the Ticket Number Format update steps below.
 
 ## 11. Known limitations
 
@@ -154,7 +154,33 @@ The project includes `migrations/` with revisions `0001_initial`, `0002_activati
 **Documentation policy:** This is the single application README. `migrations/README` is retained as tooling documentation; previous `PHASE*_README.md` files are intentionally removed from this distribution.
 
 
+## Ticket Number Format update (migration 0009)
+
+New tickets use six-digit minimum padding without a hyphen: `INC000001`,
+`SR000001`, `CHG000001`. Each ticket type retains its own existing counter.
+Existing hyphenated ticket numbers remain valid and unchanged, including audit
+history and related ticket references. No data is deleted or counters reset.
+
+If you are using the previously supplied test-data cleanup guarded for revision
+`0008_change_execution`, finish that cleanup before applying this migration.
+For deployment, extract the changed files over the existing project, activate
+the virtual environment and review/run:
+
+```powershell
+python -m flask --app wsgi:app db current
+python -m flask --app wsgi:app db upgrade
+python -m flask --app wsgi:app db current
+```
+
+Expected revision: `0009_ticket_number_format (head)`. Apply the migration before
+deploying the updated application to Vercel. Existing environment variables,
+users, attachments, configuration and ticket counters are unchanged. A database
+downgrade is blocked once any unhyphenated ticket numbers exist; do not rename
+or delete tickets just to force a downgrade.
+
 ## CR-Phase 6B — Change reports, exports and advanced analytics
+
+Historical release notes: for the current database revision, use the Ticket Number Format update above.
 
 Apply this changed-files-only package to the accepted CR-Phase 6A project.
 **No new database tables, migrations, dependencies, or environment variables.**

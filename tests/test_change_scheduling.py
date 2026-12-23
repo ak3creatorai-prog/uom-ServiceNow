@@ -157,11 +157,11 @@ def test_calendar_exports_and_viewer_restriction(scheduled):
     date=dates['plannedStartAt'][:10]
     url='/changes/calendar/export/'
     r=c['ADMIN'].get(url+'csv?view=month&date='+date)
-    assert r.status_code==200 and b'CHG-000001' in r.data
+    assert r.status_code==200 and b'CHG000001' in r.data
     r=c['AGENT'].get(url+'xlsx?view=month&date='+date)
     assert r.status_code==200
     ws=load_workbook(BytesIO(r.data)).active
-    assert ws['A2'].value=='CHG-000001'
+    assert ws['A2'].value=='CHG000001'
     assert c['VIEWER'].get(url+'csv?view=month&date='+date).status_code==403
 
 def test_reassignment_and_conflict_token_refresh(scheduled,draft):

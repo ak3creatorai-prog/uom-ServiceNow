@@ -9,6 +9,7 @@ from sqlalchemy import select, or_, text, func
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from .auth import login_required, csrf_check
 from .extensions import db
+from .ticket_numbers import format_ticket_number
 from .models.identity import AppUser, Team, UserTeam
 from .models.catalog import TicketCategory, TicketSubcategory, TicketNumberCounter
 from .models.ticket import Ticket
@@ -114,7 +115,7 @@ def create():
         number = db.session.execute(
             select(TicketNumberCounter.last_number).where(TicketNumberCounter.ticket_type == "INCIDENT")
         ).scalar_one()
-        ticket = Ticket(ticket_number=f"INC-{number:06d}", ticket_type="INCIDENT", title=title,
+        ticket = Ticket(ticket_number=format_ticket_number("INCIDENT", number), ticket_type="INCIDENT", title=title,
                         description=description, priority_code=priority, status="ASSIGNED" if assignee_id else "NEW",
                         category_id=category_id, subcategory_id=subcategory_id, environment=environment or None,
                         owning_team_id=team_id, assignee_id=assignee_id, created_by=g.current_user.id)
